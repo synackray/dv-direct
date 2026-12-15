@@ -23,13 +23,20 @@ def test_scan_classifies(env, samples):
     st = scan(env.con, env.s)
     assert st.probed == 6
     assert actions(env.con) == {"p8.mkv": "remux", "p5.mkv": "remux", "p7.mkv": "convert_p7",
-                                "hdr10.mkv": "ok", "truehd.mkv": "report", "h264.mp4": "ok"}
+                                "hdr10.mkv": "ok", "truehd.mkv": "remux", "h264.mp4": "ok"}
     flags = json.loads(env.con.execute("SELECT flags FROM files WHERE path LIKE '%truehd.mkv'")
                        .fetchone()[0])
-    assert "NO_MP4_AUDIO" in flags
+    assert "AUDIO_TRANSCODE" in flags
+    # With audio_transcode=drop, a film whose only audio is TrueHD is report-only.
+    s = save(env.con, audio_transcode="drop")
+    scan(env.con, s, full=True)
+    assert actions(env.con)["truehd.mkv"] == "report"
+    save(env.con, audio_transcode="eac3")
+    scan(env.con, env.s, full=True)
     # Second scan is served from the cache.
     assert scan(env.con, env.s).probed == 0
-    assert [os.path.basename(r["path"]) for r in queue(env.con)] == ["p5.mkv", "p7.mkv", "p8.mkv"]
+    assert [os.path.basename(r["path"]) for r in queue(env.con)] == [
+        "p5.mkv", "p7.mkv", "p8.mkv", "truehd.mkv"]
 
 
 def test_plan_p8(env, samples):
@@ -37,10 +44,11 @@ def test_plan_p8(env, samples):
     p = make_plan(src, env.s, today=dt.date(2026, 12, 15))
     assert p.final == src[:-4] + ".mp4"
     assert p.archive_path == f"{env.media}/_originals/2026-12-15/movies/Film (2020)/Film (2020).mkv"
-    assert [(a.codec, a.title, a.default) for a in p.audio] == [
-        ("ac3", "Surround 5.1", True), ("dts", "DTS", False),
-        ("flac", "Italiano FLAC", False), ("aac", "Commentary", False)]
-    assert p.audio_dropped == ['truehd eng "TrueHD Atmos"']
+    assert [(a.codec, a.out_title, a.default, a.transcode) for a in p.audio] == [
+        ("ac3", "Surround 5.1", True, False), ("truehd", "TrueHD Atmos [E-AC3]", False, True),
+        ("dts", "DTS", False, False), ("flac", "Italiano FLAC", False, False),
+        ("aac", "Commentary", False, False)]
+    assert p.audio_dropped == []
     assert [sp.name for sp in p.subs] == [
         "Film (2020).eng.srt", "Film (2020).eng.sdh.srt", "Film (2020).fre.forced.srt",
         "Film (2020).eng.ass"]
@@ -52,8 +60,10 @@ def test_plan_skips_and_errors(env, samples):
         make_plan(env.add("hdr10.mkv", samples, title="A"), env.s)
     with pytest.raises(Skip, match="not an MKV"):
         make_plan(env.add("h264.mp4", samples, title="B"), env.s)
+    s = save(env.con, audio_transcode="drop")
     with pytest.raises(ConvertError, match="no MP4-compatible audio"):
-        make_plan(env.add("truehd.mkv", samples, title="C"), env.s)
+        make_plan(env.add("truehd.mkv", samples, title="C"), s)
+    env.s = save(env.con, audio_transcode="eac3")
     src = env.add("p8.mkv", samples, title="D")
     open(src[:-4] + ".mp4", "w").close()
     with pytest.raises(ConvertError, match="target already exists"):
@@ -77,8 +87,8 @@ def test_convert_p8_end_to_end(env, samples):
     info = probe(mp4)
     assert info.video.dv_profile == 8 and info.video.frames == 48
     assert [(a.codec, a.title, a.default) for a in info.audio] == [
-        ("ac3", "Surround 5.1", True), ("dts", "DTS", False),
-        ("flac", "Italiano FLAC", False), ("aac", "Commentary", False)]
+        ("ac3", "Surround 5.1", True), ("eac3", "TrueHD Atmos [E-AC3]", False),
+        ("dts", "DTS", False), ("flac", "Italiano FLAC", False), ("aac", "Commentary", False)]
     assert "Hello" in open(os.path.join(d, "Film (2020).eng.srt")).read()
     manifest = (env.media / "_originals" / "manifest.tsv").read_text().splitlines()
     assert len(manifest) == 1 and manifest[0].split("\t")[1:4] == [src, mp4, str(arch)]
@@ -98,7 +108,8 @@ def test_convert_p7(env, samples):
     assert r.result == CONVERTED, r.message
     info = probe(src[:-4] + ".mp4")
     assert info.video.dv_profile == 8
-    assert [(a.codec, a.title, a.default) for a in info.audio] == [("ac3", "AC3 5.1", True)]
+    assert [(a.codec, a.title, a.default, a.channels) for a in info.audio] == [
+        ("eac3", "TrueHD 7.1 [E-AC3]", True, 2), ("ac3", "AC3 5.1", False, 6)]
     assert "8.1" in "\n".join(r.plan_lines)
 
 
@@ -264,3 +275,21 @@ def test_space_shortage_defers_and_dry_run_records_nothing(env, samples, monkeyp
     r = convert_one(env.con, src, env.s)
     assert r.result == DEFERRED and "work disk" in r.message
     assert len(queue(env.con)) == 1          # still queued
+
+
+def test_truehd_only_film_keeps_its_audio(env, samples):
+    src = env.add("truehd.mkv", samples)
+    r = convert_one(env.con, src, env.s)
+    assert r.result == CONVERTED, r.message
+    assert [a.codec for a in probe(src[:-4] + ".mp4").audio] == ["eac3"]
+
+
+def test_subtitle_languages(env, samples):
+    src = env.add("p8.mkv", samples)
+    s = save(env.con, subtitle_languages="ita")
+    p = make_plan(src, s)
+    # English tracks are left out; the forced French track is always kept.
+    assert [sp.name for sp in p.subs] == ["Film (2020).fre.forced.srt"]
+    assert p.subs_filtered == 3
+    s = save(env.con, subtitle_languages="en, it")      # 2-letter codes work too
+    assert len(make_plan(src, s).subs) == 4

@@ -25,8 +25,9 @@ FLAG_TEXT = {
     "NO_MP4_AUDIO": "No audio track that MP4 can hold: needs manual handling",
     "NO_TV_AUDIO": "No audio track the TV can play",
     "HDR10PLUS": "HDR10+ present (kept, harmless)",
-    "TRUEHD": "TrueHD present (dropped when converted)",
-    "PCM": "PCM audio present (dropped when converted)",
+    "TRUEHD": "TrueHD present",
+    "PCM": "PCM audio present",
+    "AUDIO_TRANSCODE": "Audio MP4 can't hold (TrueHD/PCM) is converted to E-AC3; nothing else is re-encoded",
     "IMAGE_SUBS": "PGS/VobSub subtitles (become .sup/.idx sidecars when converted)",
     "INTERLACED": "Interlaced video",
     "NO_AUDIO": "No audio stream",
@@ -89,7 +90,8 @@ class Classification:
     flags: list[str]
 
 
-def classify(info: MediaInfo, prof: Profile, hdr10plus: bool | None = None) -> Classification:
+def classify(info: MediaInfo, prof: Profile, hdr10plus: bool | None = None,
+             transcode_audio: bool = True) -> Classification:
     ext = os.path.splitext(info.path)[1].lower().lstrip(".")
     flags: list[str] = []
     action = OK
@@ -139,10 +141,13 @@ def classify(info: MediaInfo, prof: Profile, hdr10plus: bool | None = None) -> C
         flags.append("TRUEHD")
     if any(c.startswith("pcm_") for c in codecs):
         flags.append("PCM")
+    if any(c not in prof.audio_mp4_keep for c in codecs) and \
+            action in (REMUX, CONVERT_P7) and transcode_audio:
+        flags.append("AUDIO_TRANSCODE")
     if any(s.codec in IMAGE_SUBS for s in info.subtitles):
         flags.append("IMAGE_SUBS")
 
-    if action in (REMUX, CONVERT_P7) and info.audio and \
+    if action in (REMUX, CONVERT_P7) and info.audio and not transcode_audio and \
             not any(c in prof.audio_mp4_keep for c in codecs):
         flags.append("NO_MP4_AUDIO")
         action = REPORT

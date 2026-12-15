@@ -42,6 +42,11 @@ class Settings:
     notify_url: str = ""                    # Apprise URL(s), optional
     notify_on: str = "failures"             # failures | runs | never
     check_hdr10plus: bool = True
+    # Audio MP4 can't hold (TrueHD, PCM, ...): "eac3" converts it, "drop" leaves it out.
+    audio_transcode: str = "eac3"
+    # Subtitle languages to extract, e.g. "eng,ita". Empty = all. Forced tracks and
+    # tracks with no language are always kept.
+    subtitle_languages: str = ""
     min_free_gb_nas: int = 20               # keep this much free on the share after a swap
     ffmpeg: str = "ffmpeg"
     ffprobe: str = "ffprobe"

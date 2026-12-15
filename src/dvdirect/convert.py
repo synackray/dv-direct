@@ -34,6 +34,22 @@ class AudioPlan:
     language: str
     title: str
     default: bool
+    transcode: bool = False      # True: converted to E-AC3 (MP4 can't hold the source codec)
+    channels: int | None = None  # output channels when transcoding
+    bitrate: str = ""
+
+    @property
+    def out_title(self) -> str:
+        if not self.transcode:
+            return self.title
+        return f"{self.title} [E-AC3]" if self.title else f"{self.codec.upper()} [E-AC3]"
+
+
+def eac3_settings(channels: int | None) -> tuple[int, str]:
+    """E-AC3 in ffmpeg goes up to 5.1; 7.1 is downmixed."""
+    ch = min(channels or 2, 6)
+    rate = "768k" if ch >= 6 else "448k" if ch > 2 else "224k" if ch == 2 else "128k"
+    return ch, rate
 
 
 @dataclass
@@ -70,6 +86,7 @@ class Plan:
     audio_dropped: list[str] = field(default_factory=list)
     subs: list[SubPlan] = field(default_factory=list)
     subs_skipped: list[str] = field(default_factory=list)
+    subs_filtered: int = 0
 
     def lines(self) -> list[str]:
         out = [f"IN       {self.src}",
@@ -78,7 +95,9 @@ class Plan:
                f"VIDEO    DV profile {self.dv_profile}" +
                (" -> 8.1 (dovi_tool -m 2, EL discarded)" if self.convert_p7 else " (copied)")]
         for i, a in enumerate(self.audio):
-            out.append(f"AUDIO {i}  keep {a.codec} {a.language}" +
+            what = (f"convert {a.codec} -> eac3 {a.channels}ch {a.bitrate}" if a.transcode
+                    else f"keep {a.codec}")
+            out.append(f"AUDIO {i}  {what} {a.language}" +
                        (f' "{a.title}"' if a.title else "") + (" [default]" if a.default else ""))
         for d in self.audio_dropped:
             out.append(f"AUDIO    drop {d}")
@@ -86,6 +105,8 @@ class Plan:
             out.append(f"SUB      {' + '.join(sp.files)}")
         for x in self.subs_skipped:
             out.append(f"SUB      not extracted: {x}")
+        if self.subs_filtered:
+            out.append(f"SUB      {self.subs_filtered} track(s) in other languages left out")
         return out
 
 
@@ -118,7 +139,8 @@ def make_plan(path: str, s: Settings, info: MediaInfo | None = None,
     except ProbeError as e:
         raise ConvertError(f"ffprobe failed: {e}") from e
     prof = load_profile(s.profile)
-    c = classify(info, prof)
+    transcode = s.audio_transcode == "eac3"
+    c = classify(info, prof, transcode_audio=transcode)
     v = info.video
     if c.action not in (REMUX, CONVERT_P7):
         if "NO_MP4_AUDIO" in c.flags:
@@ -138,12 +160,20 @@ def make_plan(path: str, s: Settings, info: MediaInfo | None = None,
     rel = path[len(root):]
     day = (today or dt.date.today()).isoformat()
 
-    keep = [a for a in info.audio if a.codec in prof.audio_mp4_keep]
+    # Every audio track is kept in order: copied if MP4 can hold it, else converted to
+    # E-AC3 (or dropped, if audio_transcode is "drop").
+    keep = [a for a in info.audio if a.codec in prof.audio_mp4_keep or transcode]
     dropped = [f"{a.codec} {a.language}" + (f' "{a.title}"' if a.title else "")
-               for a in info.audio if a.codec not in prof.audio_mp4_keep]
+               for a in info.audio if a not in keep]
     # Default track: the first kept track that was default in the MKV, else the first kept.
     dflt = next((a for a in keep if a.default), keep[0] if keep else None)
-    audio = [AudioPlan(a.index, a.codec, a.language, a.title, a is dflt) for a in keep]
+    audio = []
+    for a in keep:
+        ap = AudioPlan(a.index, a.codec, a.language, a.title, a is dflt)
+        if a.codec not in prof.audio_mp4_keep:
+            ap.transcode = True
+            ap.channels, ap.bitrate = eac3_settings(a.channels)
+        audio.append(ap)
 
     plan = Plan(src=path, final=final, rel=rel, archive_day=day,
                 archive_path=os.path.join(arch, day, rel), size=os.path.getsize(path),
@@ -152,6 +182,7 @@ def make_plan(path: str, s: Settings, info: MediaInfo | None = None,
                 audio=audio, audio_dropped=dropped)
 
     # Subtitles -> sidecars named <file>.<lang>[.<n>][.sdh][.forced].<ext>
+    want = {x.strip().lower() for x in s.subtitle_languages.split(",") if x.strip()}
     taken = {n.lower() for n in os.listdir(d)}
     try:
         tracks = mkv_tracks(path, s.mkvmerge)
@@ -168,6 +199,10 @@ def make_plan(path: str, s: Settings, info: MediaInfo | None = None,
             plan.subs_skipped.append(f"track {t['id']} ({codec})")
             continue
         forced, sdh = bool(p.get("forced_track")), bool(p.get("flag_hearing_impaired"))
+        ietf = (p.get("language_ietf") or "").split("-")[0].lower()
+        if want and not forced and lang != "und" and lang.lower() not in want and ietf not in want:
+            plan.subs_filtered += 1
+            continue
         n = 1
         while True:
             parts = [base] + ([lang] if lang != "und" else []) + ([str(n)] if n > 1 else [])
@@ -247,14 +282,17 @@ def build(plan: Plan, s: Settings, job_dir: str, log, progress=None) -> Built:
         args += ["-i", video_src, "-i", plan.src]
         ain = 1
     args += ["-map", vmap]
+    per_stream: list[str] = []
     for o, a in enumerate(plan.audio):
         args += ["-map", f"{ain}:{a.index}"]
-        if a.title:   # MP4 drops MKV track titles unless written explicitly
-            args += [f"-metadata:s:a:{o}", f"title={a.title}",
-                     f"-metadata:s:a:{o}", f"handler_name={a.title}"]
+        t = a.out_title
+        if t:         # MP4 drops MKV track titles unless written explicitly
+            args += [f"-metadata:s:a:{o}", f"title={t}", f"-metadata:s:a:{o}", f"handler_name={t}"]
         args += [f"-disposition:a:{o}", "default" if a.default else "0"]
+        if a.transcode:   # must come after "-c copy": the last matching option wins
+            per_stream += [f"-c:a:{o}", "eac3", f"-b:a:{o}", a.bitrate, f"-ac:a:{o}", str(a.channels)]
     out = job / "out.mp4"
-    args += ["-map_chapters", str(ain), "-map_metadata", str(ain), "-c", "copy",
+    args += ["-map_chapters", str(ain), "-map_metadata", str(ain), "-c", "copy", *per_stream,
              "-tag:v", "hvc1", "-strict", "unofficial", "-movflags", "+faststart", str(out)]
     if progress:
         progress("remux", None)
@@ -293,6 +331,10 @@ def verify(plan: Plan, built: Built, s: Settings) -> str:
                            f"MP4 {info.duration:.2f}s")
     if len(info.audio) != len(plan.audio):
         raise ConvertError(f"audio tracks: expected {len(plan.audio)}, got {len(info.audio)}")
+    for i, (want_a, got) in enumerate(zip(plan.audio, info.audio)):
+        expect = "eac3" if want_a.transcode else want_a.codec
+        if got.codec != expect:
+            raise ConvertError(f"audio track {i}: expected {expect}, got {got.codec}")
     want = (8,) if plan.convert_p7 else (5, 8)
     if v.dv_profile not in want:
         raise ConvertError(f"Dolby Vision missing or wrong in MP4 (got {v.dv_profile!r}, "

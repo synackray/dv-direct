@@ -71,7 +71,7 @@ def probe_one(con, path: str, size: int, mtime: int, s: Settings) -> dict:
             if s.check_hdr10plus and v.codec == "hevc" and info.hdr == "HDR10":
                 hp = has_hdr10plus(path, s.ffprobe)
                 row["hdr10plus"] = None if hp is None else int(hp)
-        c = classify(info, prof, hp)
+        c = classify(info, prof, hp, transcode_audio=s.audio_transcode == "eac3")
         row.update(audio=",".join(a.codec for a in info.audio),
                    subtitles=",".join(x.codec for x in info.subtitles),
                    flags=db.dumps(c.flags), action=c.action)

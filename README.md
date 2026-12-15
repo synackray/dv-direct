@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > **This is not a Community Scripts script.** It is a personal project that I maintain on a best-effort basis. The installer runs on the [Community Scripts](https://community-scripts.org) engine, but the Community Scripts project has not reviewed it and does not support it. Please report problems [here](https://github.com/synackray/dv-direct/issues), not to Community Scripts.
 
-dv-direct makes Dolby Vision films direct play on TVs that can't play Dolby Vision in an MKV. It remuxes them to MP4 overnight without re-encoding anything, and it keeps the original for 30 days in case you want it back.
+dv-direct makes Dolby Vision films direct play on TVs that can't play Dolby Vision in an MKV. It remuxes them to MP4 overnight without re-encoding the video, and it keeps the original for 30 days in case you want it back.
 
 I wrote it for an LG G3 on webOS 23. That TV refuses Dolby Vision in MKV, so Jellyfin remuxes the film on the fly to HLS with fMP4 segments. The LG player then freezes when you pause or seek. The same film in an MP4 direct plays, keeps Dolby Vision and seeks normally. I didn't want to update the TV to webOS 25, and I didn't want to strip Dolby Vision down to HDR10, so this converts the library once and then keeps up with new downloads each night.
 
@@ -15,15 +15,15 @@ The engine, the command line tool and the LXC installer are done. The web UI is 
 
 Only Dolby Vision films in an MKV are changed. Everything else in the library is scanned and reported, but left alone.
 
-- **Profile 5 and 8:** the video and the audio are copied into an MP4. Nothing is re-encoded.
+- **Profile 5 and 8:** the video is copied into an MP4 as it is.
 - **Profile 7 (disc backups):** the Dolby Vision metadata is converted to Profile 8.1 with `dovi_tool -m 2 convert --discard`, then the film is remuxed to MP4. The TV can't use the enhancement layer, so it is dropped.
-- **Audio:** every track that MP4 can hold is kept in the original order, with its track name and the default track. TrueHD and PCM tracks are dropped, because MP4 can't hold them reliably. A film whose only audio is TrueHD is reported and not converted.
-- **Subtitles:** each subtitle track becomes a sidecar file next to the MP4, named `<file>.<lang>[.sdh][.forced].<ext>`. Text subtitles become `.srt` or `.ass`, PGS becomes `.sup` and VobSub becomes `.idx` and `.sub`.
+- **Audio:** every track is kept, in the original order, with its track name and the default track. Tracks that MP4 can hold are copied as they are. TrueHD and PCM can't go in an MP4 reliably, so those tracks are converted to E-AC3 (5.1 at 768 kb/s, 7.1 is downmixed to 5.1) and marked `[E-AC3]` in their name. This is the only thing dv-direct ever re-encodes. Set `audio_transcode=drop` to leave those tracks out instead.
+- **Subtitles:** each subtitle track becomes a sidecar file next to the MP4, named `<file>.<lang>[.sdh][.forced].<ext>`. Text subtitles become `.srt` or `.ass`, PGS becomes `.sup` and VobSub becomes `.idx` and `.sub`. To keep only some languages, set `subtitle_languages`, for example `eng,ita`. Forced tracks and tracks with no language are always kept.
 - **File name:** the MP4 keeps the name Radarr or Sonarr gave the MKV. Only the extension changes.
 
 ## How it keeps the library safe
 
-The MP4 is built on the container's local disk and checked before the original is touched. The check compares the duration, the number of audio tracks and the number of video frames, and it confirms that Dolby Vision is present in the MP4. If any of that fails, the original stays where it is and the file is not tried again until it changes.
+The MP4 is built on the container's local disk and checked before the original is touched. The check compares the duration, the audio tracks and the number of video frames, and it confirms that Dolby Vision is present in the MP4. If any of that fails, the original stays where it is and the file is not tried again until it changes.
 
 When the check passes, the original moves to `/mnt/media/_originals/YYYY-MM-DD/<same path>` and the MP4 takes its place. Each step of that swap is recorded before it happens. If the container stops halfway, the next start puts the original back. Every swap is also written to `manifest.tsv` in the archive folder, and any swap can be restored with one command.
 

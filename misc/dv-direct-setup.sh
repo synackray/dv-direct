@@ -34,6 +34,9 @@ ask radarr_key "Radarr API key" secret
 echo "Sonarr: Settings > General > API Key"
 ask sonarr_url "Sonarr URL, e.g. http://<host>:8989 (empty to skip)"
 ask sonarr_key "Sonarr API key" secret
+echo "Subtitles: languages to extract next to converted films, e.g. eng,ita (empty = all)."
+echo "Forced tracks and tracks with no language are always kept."
+ask subtitle_languages "Subtitle languages"
 echo
 dv-direct test || true
 echo
