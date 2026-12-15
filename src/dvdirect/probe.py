@@ -45,6 +45,13 @@ class Subtitle:
 
 
 @dataclass
+class Chapter:
+    start: float
+    end: float
+    title: str
+
+
+@dataclass
 class MediaInfo:
     path: str
     duration: float | None
@@ -52,6 +59,7 @@ class MediaInfo:
     audio: list[Audio] = field(default_factory=list)
     subtitles: list[Subtitle] = field(default_factory=list)
     title: str = ""
+    chapters: list[Chapter] = field(default_factory=list)
 
     @property
     def hdr(self) -> str:
@@ -70,7 +78,8 @@ def _run(cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
 
 
 def ffprobe_json(path: str, ffprobe: str = "ffprobe", timeout: int = 120) -> dict:
-    r = _run([ffprobe, "-v", "error", "-show_format", "-show_streams", "-of", "json", path], timeout)
+    r = _run([ffprobe, "-v", "error", "-show_format", "-show_streams", "-show_chapters",
+              "-of", "json", path], timeout)
     if r.returncode != 0:
         raise ProbeError((r.stderr or "ffprobe failed").strip()[:300])
     return json.loads(r.stdout)
@@ -109,6 +118,13 @@ def parse(path: str, data: dict) -> MediaInfo:
     dur = fmt.get("duration")
     info = MediaInfo(path=path, duration=float(dur) if dur else None, video=None,
                      title=(fmt.get("tags") or {}).get("title", ""))
+    for c in data.get("chapters", []):
+        try:
+            info.chapters.append(Chapter(float(c["start_time"]), float(c["end_time"]),
+                                         (c.get("tags") or {}).get("title", "")))
+        except (KeyError, TypeError, ValueError):
+            pass
+    info.chapters.sort(key=lambda c: c.start)
     for s in streams:
         if s.get("codec_type") != "video" or (s.get("disposition") or {}).get("attached_pic"):
             continue

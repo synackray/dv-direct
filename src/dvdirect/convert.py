@@ -10,7 +10,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .probe import MediaInfo, ProbeError, mkv_tracks, probe
+from .probe import Chapter, MediaInfo, ProbeError, mkv_tracks, probe
 from .profile import CONVERT_P7, REMUX, classify, load_profile
 from .settings import Settings
 
@@ -37,12 +37,21 @@ class AudioPlan:
     transcode: bool = False      # True: converted to E-AC3 (MP4 can't hold the source codec)
     channels: int | None = None  # output channels when transcoding
     bitrate: str = ""
+    src_channels: int | None = None
 
     @property
     def out_title(self) -> str:
         if not self.transcode:
             return self.title
-        return f"{self.title} [E-AC3]" if self.title else f"{self.codec.upper()} [E-AC3]"
+        if self.title:
+            return f"{self.title} [E-AC3]"
+        name = CODEC_NAMES.get(self.codec, "PCM" if self.codec.startswith("pcm_") else self.codec.upper())
+        layout = LAYOUTS.get(self.src_channels or 0, f"{self.src_channels}ch" if self.src_channels else "")
+        return f"{name} {layout} [E-AC3]".replace("  ", " ")
+
+
+CODEC_NAMES = {"truehd": "TrueHD", "mlp": "MLP", "vorbis": "Vorbis", "wmapro": "WMA Pro"}
+LAYOUTS = {1: "1.0", 2: "2.0", 6: "5.1", 7: "6.1", 8: "7.1"}
 
 
 def eac3_settings(channels: int | None) -> tuple[int, str]:
@@ -87,6 +96,7 @@ class Plan:
     subs: list[SubPlan] = field(default_factory=list)
     subs_skipped: list[str] = field(default_factory=list)
     subs_filtered: int = 0
+    chapters: list[Chapter] = field(default_factory=list)
 
     def lines(self) -> list[str]:
         out = [f"IN       {self.src}",
@@ -169,13 +179,22 @@ def make_plan(path: str, s: Settings, info: MediaInfo | None = None,
     dflt = next((a for a in keep if a.default), keep[0] if keep else None)
     audio = []
     for a in keep:
-        ap = AudioPlan(a.index, a.codec, a.language, a.title, a is dflt)
+        ap = AudioPlan(a.index, a.codec, a.language, a.title, a is dflt, src_channels=a.channels)
         if a.codec not in prof.audio_mp4_keep:
             ap.transcode = True
             ap.channels, ap.bitrate = eac3_settings(a.channels)
         audio.append(ap)
 
-    plan = Plan(src=path, final=final, rel=rel, archive_day=day,
+    # MP4 chapters must start at 0. ffmpeg shifts a first chapter that starts later
+    # (a lone "Credits" chapter at 1:12:40 lands at 0:00, and Jellyfin then offers
+    # "Skip Outro" from the opening logo). Keep the real times and add a chapter from
+    # 0 to the first one instead. It needs a name: ffmpeg fills an unnamed chapter with
+    # the original's first chapter name ("Credits" again).
+    chapters = list(info.chapters)
+    if chapters and chapters[0].start > 0.5:
+        chapters.insert(0, Chapter(0.0, chapters[0].start, "Chapter 1"))
+
+    plan = Plan(src=path, final=final, rel=rel, archive_day=day, chapters=chapters,
                 archive_path=os.path.join(arch, day, rel), size=os.path.getsize(path),
                 dv_profile=v.dv_profile, convert_p7=c.action == CONVERT_P7,
                 video_index=v.index, fps=v.fps, duration=info.duration, frames=v.frames,
@@ -281,6 +300,12 @@ def build(plan: Plan, s: Settings, job_dir: str, log, progress=None) -> Built:
     else:
         args += ["-i", video_src, "-i", plan.src]
         ain = 1
+    chap_in = ain
+    if plan.chapters:
+        meta = job / "chapters.txt"
+        meta.write_text(ffmetadata_chapters(plan.chapters), encoding="utf-8")
+        args += ["-f", "ffmetadata", "-i", str(meta)]
+        chap_in = ain + 1
     args += ["-map", vmap]
     per_stream: list[str] = []
     for o, a in enumerate(plan.audio):
@@ -292,7 +317,8 @@ def build(plan: Plan, s: Settings, job_dir: str, log, progress=None) -> Built:
         if a.transcode:   # must come after "-c copy": the last matching option wins
             per_stream += [f"-c:a:{o}", "eac3", f"-b:a:{o}", a.bitrate, f"-ac:a:{o}", str(a.channels)]
     out = job / "out.mp4"
-    args += ["-map_chapters", str(ain), "-map_metadata", str(ain), "-c", "copy", *per_stream,
+    args += ["-map_chapters", str(chap_in), "-map_metadata", str(ain),
+             "-c", "copy", *per_stream,
              "-tag:v", "hvc1", "-strict", "unofficial", "-movflags", "+faststart", str(out)]
     if progress:
         progress("remux", None)
@@ -313,6 +339,20 @@ def build(plan: Plan, s: Settings, job_dir: str, log, progress=None) -> Built:
                 sidecars.append((str(sd / f), f))
         log(f"extracted {len(plan.subs)} subtitle track(s)")
     return Built(mp4=str(out), sidecars=sidecars)
+
+
+def _ffmeta_escape(s: str) -> str:
+    return re.sub(r"([=;#\\\n])", r"\\\1", s)
+
+
+def ffmetadata_chapters(chapters: list[Chapter]) -> str:
+    out = [";FFMETADATA1"]
+    for c in chapters:
+        out += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={round(c.start * 1000)}",
+                f"END={round(c.end * 1000)}"]
+        if c.title:
+            out.append("title=" + _ffmeta_escape(c.title))
+    return "\n".join(out) + "\n"
 
 
 def verify(plan: Plan, built: Built, s: Settings) -> str:
@@ -341,11 +381,17 @@ def verify(plan: Plan, built: Built, s: Settings) -> str:
                            f"want {' or '.join(map(str, want))})")
     if plan.frames and v.frames and plan.frames != v.frames:
         raise ConvertError(f"video frames: original {plan.frames}, MP4 {v.frames}")
+    got = [(round(c.start, 1), c.title) for c in info.chapters]
+    want = [(round(c.start, 1), c.title) for c in plan.chapters]
+    if len(got) != len(want) or any(abs(g[0] - w[0]) > 0.2 or g[1] != w[1]
+                                    for g, w in zip(got, want)):
+        raise ConvertError(f"chapters differ: expected {want[:4]}, got {got[:4]}")
     for local, name in built.sidecars:
         if not os.path.isfile(local) or os.path.getsize(local) == 0:
             raise ConvertError(f"subtitle sidecar missing or empty: {name}")
     return (f"verified: {info.duration:.2f}s, {len(info.audio)} audio track(s), "
-            f"DV profile {v.dv_profile}, {v.frames or '?'} frames, {len(built.sidecars)} sidecar(s)")
+            f"DV profile {v.dv_profile}, {v.frames or '?'} frames, {len(info.chapters)} chapter(s), "
+            f"{len(built.sidecars)} sidecar(s)")
 
 
 def free_bytes(path: str) -> int:

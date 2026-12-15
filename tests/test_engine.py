@@ -89,6 +89,8 @@ def test_convert_p8_end_to_end(env, samples):
     assert [(a.codec, a.title, a.default) for a in info.audio] == [
         ("ac3", "Surround 5.1", True), ("eac3", "TrueHD Atmos [E-AC3]", False),
         ("dts", "DTS", False), ("flac", "Italiano FLAC", False), ("aac", "Commentary", False)]
+    assert [(round(c.start, 1), c.title) for c in info.chapters] == [
+        (0.0, "Opening"), (1.0, "Middle")]
     assert "Hello" in open(os.path.join(d, "Film (2020).eng.srt")).read()
     manifest = (env.media / "_originals" / "manifest.tsv").read_text().splitlines()
     assert len(manifest) == 1 and manifest[0].split("\t")[1:4] == [src, mp4, str(arch)]
@@ -117,7 +119,10 @@ def test_convert_p5(env, samples):
     src = env.add("p5.mkv", samples)
     r = convert_one(env.con, src, env.s)
     assert r.result == CONVERTED, r.message
-    assert probe(src[:-4] + ".mp4").video.dv_profile == 5
+    info = probe(src[:-4] + ".mp4")
+    assert info.video.dv_profile == 5
+    # The lone "Credits" chapter keeps its time; "Chapter 1" fills 0 to 1.5 s.
+    assert [(round(c.start, 1), c.title) for c in info.chapters] == [(0.0, "Chapter 1"), (1.5, "Credits")]
 
 
 def test_deferred_when_playing(env, samples):
@@ -281,7 +286,8 @@ def test_truehd_only_film_keeps_its_audio(env, samples):
     src = env.add("truehd.mkv", samples)
     r = convert_one(env.con, src, env.s)
     assert r.result == CONVERTED, r.message
-    assert [a.codec for a in probe(src[:-4] + ".mp4").audio] == ["eac3"]
+    assert [(a.codec, a.title) for a in probe(src[:-4] + ".mp4").audio] == [
+        ("eac3", "TrueHD 2.0 [E-AC3]")]
 
 
 def test_subtitle_languages(env, samples):

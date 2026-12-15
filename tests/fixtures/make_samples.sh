@@ -8,7 +8,7 @@
 # configuration record is written the same way as in real MKV releases.
 #
 #   p8.mkv        DV Profile 8.1, audio ac3+truehd+dts+flac+aac, subs srt x3 + ass (ffmpeg cannot make PGS/VobSub), chapters
-#   p5.mkv        DV Profile 5, one E-AC3 track
+#   p5.mkv        DV Profile 5, one E-AC3 track, one "Credits" chapter at 1.5 s
 #   p7.mkv        DV Profile 7 (MEL RPU from dovi_tool's own test assets), ac3 + truehd
 #   hdr10.mkv     plain HDR10 HEVC, no DV (must be left alone)
 #   truehd.mkv    DV Profile 8.1 with TrueHD only (no MP4-safe audio: report only)
@@ -86,7 +86,9 @@ mux -o p8.mkv --title "Test Film P8" --chapters "$tmp/chapters.txt" \
   --language 0:fre --forced-display-flag 0:1 "$tmp/fr.srt" \
   --language 0:eng "$tmp/en.ass"
 
-mux -o p5.mkv $d "$tmp/p5.hevc" --language 0:eng "$tmp/a_eac3.eac3"
+# A lone chapter that doesn't start at 0, as in real WEB releases.
+printf 'CHAPTER01=00:00:01.500\nCHAPTER01NAME=Credits\n' > "$tmp/late.txt"
+mux -o p5.mkv --chapters "$tmp/late.txt" $d "$tmp/p5.hevc" --language 0:eng "$tmp/a_eac3.eac3"
 mux -o p7.mkv $d "$tmp/p7.hevc" \
   --language 0:eng --track-name "0:TrueHD 7.1" "$tmp/a_truehd.thd" \
   --language 0:eng --track-name "0:AC3 5.1" "$tmp/a_ac3.ac3"
