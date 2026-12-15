@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+{% set theme = request.cookies.get('dvd_theme', '') %}<html lang="en"{% if theme in ('light', 'dark') %} data-theme="{{ theme }}"{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -19,6 +19,22 @@
     <a href="/history" class="{{ 'on' if p.startswith('/history') }}">History</a>
     <a href="/settings" class="{{ 'on' if p.startswith('/settings') }}">Settings</a>
   </nav>
+  <button id="theme" type="button" title="Switch between system, light and dark">Theme</button>
+<script>
+(() => {
+  const root = document.documentElement, b = document.getElementById("theme");
+  const modes = ["system", "light", "dark"];
+  const label = { system: "◐ System", light: "☀ Light", dark: "☾ Dark" };
+  let m = root.dataset.theme || "system";
+  b.textContent = label[m];
+  b.onclick = () => {
+    m = modes[(modes.indexOf(m) + 1) % modes.length];
+    if (m === "system") delete root.dataset.theme; else root.dataset.theme = m;
+    document.cookie = "dvd_theme=" + m + "; path=/; max-age=31536000; samesite=strict";
+    b.textContent = label[m];
+  };
+})();
+</script>
   <form method="post" action="/logout" class="inline"><button>Sign out</button></form>
 </header>
 <main>

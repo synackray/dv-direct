@@ -4,11 +4,17 @@
   --chip: #efeee9; --radius: 8px;
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
+/* Theme: follows the system unless the header switch picked light or dark
+   (data-theme on <html>, from the dvd_theme cookie). */
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #151514; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9b9a94; --line: #2f2f2c;
+  :root:not([data-theme=light]) { --bg: #151514; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9b9a94; --line: #2f2f2c;
           --accent: #7fa8d6; --accent-ink: #10161d; --ok: #6cc08f; --warn: #e0a84a;
-          --bad: #ef7b72; --chip: #2a2a27; }
+          --bad: #ef7b72; --chip: #2a2a27; color-scheme: dark; }
 }
+:root[data-theme=dark] { --bg: #151514; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9b9a94; --line: #2f2f2c;
+          --accent: #7fa8d6; --accent-ink: #10161d; --ok: #6cc08f; --warn: #e0a84a;
+          --bad: #ef7b72; --chip: #2a2a27; color-scheme: dark; }
+:root[data-theme=light] { color-scheme: light; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); }
 a { color: var(--accent); text-decoration: none; }

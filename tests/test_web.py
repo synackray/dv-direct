@@ -108,3 +108,13 @@ def test_queue_order(web, env, samples):
     assert names() == ["p8.mkv", "p5.mkv", "p7.mkv"]
     c.post("/queue/exclude", data={"path": p8})
     assert names() == ["p5.mkv", "p7.mkv"]
+
+
+def test_theme_cookie(web):
+    c, _ = web
+    login(c)
+    assert "data-theme" not in c.get("/").text.split("<head>")[0]          # system by default
+    c.cookies.set("dvd_theme", "dark")
+    assert '<html lang="en" data-theme="dark">' in c.get("/").text
+    c.cookies.set("dvd_theme", "evil\"><script>")
+    assert "evil" not in c.get("/").text                                     # only light/dark
