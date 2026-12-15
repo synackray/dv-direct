@@ -99,6 +99,8 @@ def scan(con, s: Settings, full: bool = False, progress=None) -> ScanStats:
             st.errors += 1
         if progress:
             progress(st, path)
+    if progress:
+        progress(st, "")
     # Only forget files under library folders that exist right now: an unmounted
     # share must not wipe exclusions and queue order.
     live = [r.rstrip("/") + "/" for r in s.library_paths if os.path.isdir(r)]

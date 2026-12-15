@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Queue · dv-direct{% endblock %}
+{% block body %}
+<h1>Queue</h1>
+<p class="muted">{{ q | length }} film(s), {{ total | gb }}. The nightly run takes them from the top, one at a time.
+"Convert now" ignores the night window but still won't swap a film that is playing.</p>
+{% if q %}
+<table>
+  <tr><th>#</th><th>Film</th><th>Type</th><th class="num">Size</th><th></th></tr>
+  {% for f in q %}
+  <tr>
+    <td class="muted small">{{ loop.index }}</td>
+    <td class="title">{{ f.path | base }}</td>
+    <td><span class="chip {{ f.action }}">{{ 'Profile 7 → 8.1' if f.action == 'convert_p7' else 'Profile ' ~ f.dv_profile ~ ' remux' }}</span></td>
+    <td class="num">{{ f.size | gb }}</td>
+    <td class="actions">
+      {% for to, label in [('top', '⤒'), ('up', '↑'), ('down', '↓')] %}
+      <form method="post" action="/queue/move"><input type="hidden" name="path" value="{{ f.path }}"><input type="hidden" name="to" value="{{ to }}"><button title="Move {{ to }}">{{ label }}</button></form>
+      {% endfor %}
+      <form method="post" action="/queue/exclude"><input type="hidden" name="path" value="{{ f.path }}"><button>Exclude</button></form>
+      <form method="post" action="/queue/convert"><input type="hidden" name="path" value="{{ f.path }}"><button class="primary" {{ 'disabled' if busy }} onclick="return confirm('Convert this film now?')">Convert now</button></form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">Nothing to convert.</p>{% endif %}
+
+<h2 id="failed">Failed</h2>
+{% if failed %}
+<table>
+  <tr><th>Film</th><th>Reason</th><th></th></tr>
+  {% for f in failed %}
+  <tr>
+    <td class="title">{{ f.path | base }}</td>
+    <td class="small bad">{{ f.fail_reason }}</td>
+    <td class="actions"><form method="post" action="/queue/retry"><input type="hidden" name="path" value="{{ f.path }}"><button>Retry</button></form></td>
+  </tr>
+  {% endfor %}
+</table>
+<p class="muted small">A failed film is tried again automatically when its file changes.</p>
+{% else %}<p class="muted">None.</p>{% endif %}
+
+<h2>Excluded</h2>
+{% if excluded %}
+<table>
+  <tr><th>Film</th><th></th></tr>
+  {% for f in excluded %}
+  <tr>
+    <td class="title">{{ f.path | base }}</td>
+    <td class="actions"><form method="post" action="/queue/exclude"><input type="hidden" name="path" value="{{ f.path }}"><input type="hidden" name="excluded" value="0"><button>Include again</button></form></td>
+  </tr>
+  {% endfor %}
+</table>
+<p class="muted small">Restored films are excluded so they aren't converted again.</p>
+{% else %}<p class="muted">None.</p>{% endif %}
+{% endblock %}

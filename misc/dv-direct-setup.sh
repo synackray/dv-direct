@@ -38,6 +38,14 @@ echo "Subtitles: languages to extract next to converted films, e.g. eng,ita (emp
 echo "Forced tracks and tracks with no language are always kept."
 ask subtitle_languages "Subtitle languages"
 echo
+if [[ "$(current admin_password_hash)" == "" ]]; then
+  echo "Web UI login (user: $(current admin_user))"
+  dv-direct password
+else
+  read -rp "Change the web UI password? [y/N]: " yn
+  [[ $yn == [yY]* ]] && dv-direct password
+fi
+echo
 dv-direct test || true
 echo
 echo "Next: dv-direct scan && dv-direct run --dry-run"

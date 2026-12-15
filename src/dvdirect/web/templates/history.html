@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}History · dv-direct{% endblock %}
+{% block body %}
+<h1>History</h1>
+<h2>Runs</h2>
+<table>
+  <tr><th>Started</th><th>How</th><th class="num">Converted</th><th class="num">Failed</th><th class="num">Deferred</th><th class="num">Left</th><th>Stopped because</th></tr>
+  {% for r in runs %}
+  <tr>
+    <td class="small">{{ r.started | when }}</td>
+    <td class="small">{{ r.trigger }}{{ ' (dry run)' if r.dry_run }}</td>
+    <td class="num">{{ r.converted }}</td>
+    <td class="num {{ 'bad' if r.failed }}">{{ r.failed }}</td>
+    <td class="num">{{ r.deferred }}</td>
+    <td class="num">{{ r.remaining if r.remaining is not none else '' }}</td>
+    <td class="small muted">{{ r.stop_reason or '' }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="muted">No runs yet.</td></tr>
+  {% endfor %}
+</table>
+<h2>Films</h2>
+<table>
+  <tr><th>Film</th><th>Result</th><th>Started</th><th class="num">Took</th><th></th></tr>
+  {% for j in jobs %}
+  <tr>
+    <td class="title">{{ j.path | base }}<div class="muted small">{{ j.message or '' }}</div></td>
+    <td><span class="chip {{ 'ok' if j.result == 'converted' else 'report' if j.result == 'failed' }}">{{ j.result or 'running' }}</span></td>
+    <td class="small">{{ j.started | when }}</td>
+    <td class="num small">{{ dur(j.started, j.ended) }}</td>
+    <td class="actions"><a class="small" href="/jobs/{{ j.id }}/log" target="_blank">log</a></td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

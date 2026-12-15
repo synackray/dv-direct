@@ -9,7 +9,7 @@ I wrote it for an LG G3 on webOS 23. That TV refuses Dolby Vision in MKV, so Jel
 
 ## Status
 
-The engine, the command line tool and the LXC installer are done. The web UI is next. Until then, everything is driven from the container console with `dv-direct`.
+The engine, the command line tool, the web UI and the LXC installer are done. It has converted its first films on an LG G3 with Dolby Vision, seeking and resume all working.
 
 ## What it does to a file
 
@@ -85,7 +85,7 @@ The disk is the work space. A film is converted on local disk before it is copie
 
 Open the container console from the Proxmox host with `pct enter <CTID>`, then:
 
-1. Add the Jellyfin, Radarr and Sonarr details. The helper asks for each one, saves them and then checks the tools, the connections and the media folders:
+1. Add the Jellyfin, Radarr and Sonarr details and set the web UI password. The helper asks for each one, saves them and then checks the tools, the connections and the media folders:
 
    ```bash
    dv-direct-setup
@@ -156,6 +156,19 @@ systemctl restart dv-direct
 journalctl -u dv-direct -f
 ```
 
+## Web UI
+
+The web UI is at `http://<container-ip>:8095`. Set its password with `dv-direct password` in the container console. `dv-direct-setup` asks for it the first time.
+
+- **Dashboard:** what is running right now, who is watching, the queue, the last run, recent films, and the switch for the nightly run.
+- **Queue:** the films waiting to convert, in order. Move a film up or down, exclude it, or convert it now. Failed and excluded films are listed underneath with a button to put them back.
+- **Library:** every file the scanner has seen, with search, a filter by status, and what dv-direct would do with each one and why.
+- **Archive:** each converted film with the days left on its original, and buttons to restore it or delete the original early.
+- **History:** every run and every film, with the log for each.
+- **Settings:** connections (with a test button), schedule, subtitle languages, audio handling, folders and notifications.
+
+There is one login. The UI is meant for your own network, so don't expose it to the internet.
+
 ## Command line
 
 ```bash
@@ -186,4 +199,4 @@ The tests need `ffmpeg`, `x265`, `mkvtoolnix` and `dovi_tool`. They build small 
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The web UI includes [htmx](https://htmx.org) (0BSD) in `src/dvdirect/web/static/`.

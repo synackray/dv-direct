@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Archive · dv-direct{% endblock %}
+{% block body %}
+<h1>Archive</h1>
+<p class="muted">Originals are kept for {{ s.retention_days }} days after conversion, {{ total | gb }} in all.
+Restore puts the MKV back, removes the MP4 and its subtitle files, and excludes the film from the queue.</p>
+<table>
+  <tr><th>Film</th><th>Converted</th><th>Status</th><th class="num">Size</th><th></th></tr>
+  {% for r in rows %}
+  <tr>
+    <td class="title">{{ r.original | base }}</td>
+    <td class="small">{{ r.created | when }}</td>
+    <td class="small">
+      {% if r.state == 'done' %}<span class="chip {{ 'report' if r.left <= 3 }}">{{ r.left }} day(s) left</span>
+      {% elif r.state == 'restored' %}<span class="chip">restored</span>
+      {% else %}<span class="chip">deleted</span>{% endif %}
+    </td>
+    <td class="num">{{ (r.size or 0) | gb }}</td>
+    <td class="actions">
+      {% if r.state == 'done' %}
+      <form method="post" action="/archive/{{ r.id }}/restore" onsubmit="return confirm('Restore the original MKV and remove the MP4?')"><button {{ 'disabled' if busy }}>Restore</button></form>
+      <form method="post" action="/archive/{{ r.id }}/delete" onsubmit="return confirm('Delete the archived original now? It can\'t be restored afterwards.')"><button class="danger" {{ 'disabled' if busy }}>Delete now</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% else %}
+  <tr><td colspan="5" class="muted">Nothing archived yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

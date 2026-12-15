@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}dv-direct{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+<header>
+  <span class="brand">dv-direct</span>
+  <nav>
+    {% set p = request.url.path %}
+    <a href="/" class="{{ 'on' if p == '/' }}">Dashboard</a>
+    <a href="/queue" class="{{ 'on' if p.startswith('/queue') }}">Queue</a>
+    <a href="/library" class="{{ 'on' if p.startswith('/library') }}">Library</a>
+    <a href="/archive" class="{{ 'on' if p.startswith('/archive') }}">Archive</a>
+    <a href="/history" class="{{ 'on' if p.startswith('/history') }}">History</a>
+    <a href="/settings" class="{{ 'on' if p.startswith('/settings') }}">Settings</a>
+  </nav>
+  <form method="post" action="/logout" class="inline"><button>Sign out</button></form>
+</header>
+<main>
+  {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+  {% block body %}{% endblock %}
+</main>
+<footer>dv-direct {{ version }}</footer>
+</body>
+</html>

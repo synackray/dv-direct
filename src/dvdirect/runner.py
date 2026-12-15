@@ -31,6 +31,17 @@ class Busy(Exception):
     pass
 
 
+# What this process is doing right now, for the web UI. Only the process running the
+# job updates it; the UI also checks the engine lock to see jobs started from the CLI.
+STATUS: dict = {"state": "idle"}
+
+
+def _status(**kw):
+    STATUS.clear()
+    STATUS.update(state="idle")
+    STATUS.update(kw)
+
+
 @contextmanager
 def engine_lock(s: Settings):
     s.data_dir.mkdir(parents=True, exist_ok=True)
@@ -108,6 +119,14 @@ def convert_one(con, path: str, s: Settings, run_id: int | None = None, dry_run:
     jid = cur.lastrowid
     say = JobLog(s, jid, echo)
     con.execute("UPDATE jobs SET log_path=? WHERE id=?", (say.path, jid))
+    _status(state="converting", path=path, job_id=jid, stage="planning", started=time.time(),
+            dry_run=dry_run)
+    outer = progress
+
+    def progress(stage, pct):
+        STATUS["stage"] = stage
+        if outer:
+            outer(stage, pct)
     res, msg, sid, lines = FAILED, "", None, []
     job_dir = None
     try:
@@ -161,6 +180,7 @@ def convert_one(con, path: str, s: Settings, run_id: int | None = None, dry_run:
         except OSError:
             pass
     finally:
+        _status()
         if job_dir:
             shutil.rmtree(job_dir, ignore_errors=True)
         con.execute("UPDATE jobs SET ended=?, result=?, message=? WHERE id=?",
@@ -210,7 +230,16 @@ def run(con, s: Settings, trigger: str = "cli", dry_run: bool = False,
         sm = RunSummary(cur.lastrowid)
         try:
             if do_scan:
-                scan(con, s, progress=scan_progress)
+                _status(state="scanning", started=time.time())
+
+                def scan_prog(st, path):
+                    STATUS.update(seen=st.seen, probed=st.probed)
+                    if scan_progress:
+                        scan_progress(st, path)
+                try:
+                    scan(con, s, progress=scan_prog)
+                finally:
+                    _status()
             q = queue(con, only)
             if only is not None and not q:
                 sm.stop_reason = "file is not in the queue (excluded, failed, or no conversion needed)"

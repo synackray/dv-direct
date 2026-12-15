@@ -1,0 +1,30 @@
+<div class="panel statusbar">
+  {% if status.state == 'converting' %}
+    <span class="dot run"></span>
+    <strong>{{ 'Dry run: ' if status.dry_run }}Converting</strong>
+    <span class="title">{{ status.path | base }}</span>
+    <span class="chip">{{ status.stage }}</span>
+    <span class="muted small">started {{ status.started | ago }}</span>
+    <a class="small" href="/jobs/{{ status.job_id }}/log" target="_blank">live log</a>
+  {% elif status.state == 'scanning' %}
+    <span class="dot run"></span><strong>Scanning the library</strong>
+    <span class="muted small">{{ status.seen or 0 }} files seen, {{ status.probed or 0 }} read</span>
+  {% elif busy %}
+    <span class="dot run"></span><strong>A job is running</strong>
+    <span class="muted small">{{ worker.label or 'started from the command line' }}</span>
+  {% else %}
+    <span class="dot"></span><strong>Idle</strong>
+    <span class="muted small">Next nightly run: {{ 'off' if not s.nightly_enabled else s.window_start }}</span>
+  {% endif %}
+  <span style="flex:1"></span>
+  {% if watching is none %}
+    <span class="warn small">Can't reach Jellyfin</span>
+  {% elif watching %}
+    <span class="small">Watching now:
+      {% for w in watching %}{{ w.user }} ({{ w.title }}{{ ', paused' if w.paused }}){{ ', ' if not loop.last }}{% endfor %}
+    </span>
+  {% else %}
+    <span class="muted small">Nobody is watching</span>
+  {% endif %}
+</div>
+{% if worker.last_error %}<p class="bad small">{{ worker.last_error }}</p>{% endif %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block body %}
+<div hx-get="/partials/status" hx-trigger="load, every 5s" hx-swap="innerHTML">
+  <div class="panel statusbar"><span class="dot"></span><span class="muted">Loading status…</span></div>
+</div>
+
+<h2>Overview</h2>
+<div class="grid">
+  <div class="panel stat">
+    <div class="label">Waiting to convert</div>
+    <div class="value"><a href="/queue">{{ queue_n }}</a></div>
+    <div class="sub">{{ queue_size | gb }}</div>
+  </div>
+  <div class="panel stat">
+    <div class="label">Converted</div>
+    <div class="value">{{ done_n }}</div>
+    <div class="sub">{{ archive_n }} original(s) in the archive, {{ archive_size | gb }}</div>
+  </div>
+  <div class="panel stat">
+    <div class="label">Failed</div>
+    <div class="value {{ 'bad' if failed }}"><a href="/queue#failed">{{ failed }}</a></div>
+    <div class="sub">waiting for a retry or a new file</div>
+  </div>
+  <div class="panel stat">
+    <div class="label">Nightly run</div>
+    <div class="value">{{ next_run }}</div>
+    <div class="sub">
+      <form method="post" action="/nightly" class="inline">
+        <input type="hidden" name="enabled" value="{{ '0' if s.nightly_enabled else '1' }}">
+        <button>{{ 'Turn off' if s.nightly_enabled else 'Turn on' }}</button>
+      </form>
+      {{ s.window_start }} to {{ s.window_stop }}
+    </div>
+  </div>
+</div>
+
+<h2>Last run</h2>
+{% if last_run %}
+<div class="panel small">
+  {{ last_run.started | when }} · {{ last_run.trigger }}{{ ' · dry run' if last_run.dry_run }} ·
+  <span class="ok">{{ last_run.converted }} converted</span>,
+  <span class="{{ 'bad' if last_run.failed }}">{{ last_run.failed }} failed</span>,
+  {{ last_run.deferred }} deferred, {{ last_run.remaining or 0 }} left
+  {% if last_run.stop_reason %}<div class="muted">Stopped: {{ last_run.stop_reason }}</div>{% endif %}
+</div>
+{% else %}<p class="muted">No runs yet.</p>{% endif %}
+
+<h2>Recent films</h2>
+{% if recent %}
+<table>
+  <tr><th>Film</th><th>Result</th><th class="num">When</th><th></th></tr>
+  {% for j in recent %}
+  <tr>
+    <td class="title">{{ j.path | base }}<div class="muted small">{{ j.message }}</div></td>
+    <td><span class="chip {{ 'ok' if j.result == 'converted' else 'report' if j.result == 'failed' }}">{{ j.result or 'running' }}</span></td>
+    <td class="num small">{{ j.started | ago }}</td>
+    <td class="actions"><a class="small" href="/jobs/{{ j.id }}/log" target="_blank">log</a></td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">Nothing converted yet.</p>{% endif %}
+
+<p>
+  <form method="post" action="/scan" class="inline"><button {{ 'disabled' if busy }}>Scan the library now</button></form>
+  <span class="muted small">New downloads are also picked up at the start of every nightly run.</span>
+</p>
+{% endblock %}

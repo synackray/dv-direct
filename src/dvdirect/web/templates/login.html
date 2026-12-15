@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · dv-direct</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="login panel">
+  <h1>dv-direct</h1>
+  {% if no_password %}
+    <p>No password has been set yet. Open the container console and run:</p>
+    <pre>dv-direct password</pre>
+    <p class="muted small">Then reload this page.</p>
+  {% else %}
+    {% if error %}<p class="bad">Wrong username or password.</p>{% endif %}
+    <form method="post" action="/login">
+      <label for="u">Username</label>
+      <input type="text" id="u" name="username" value="{{ s.admin_user }}" autocomplete="username">
+      <label for="p">Password</label>
+      <input type="password" id="p" name="password" autocomplete="current-password" autofocus>
+      <p><button class="primary">Sign in</button></p>
+    </form>
+  {% endif %}
+</div>
+</body>
+</html>

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Settings · dv-direct{% endblock %}
+{% block body %}
+<h1>Settings</h1>
+<form method="post" action="/settings">
+<div class="panel">
+  <h2 style="margin-top:0">Connections</h2>
+  <div class="form-grid">
+    {% for svc, label, hint in [('jellyfin', 'Jellyfin', 'Dashboard → API Keys'), ('radarr', 'Radarr', 'Settings → General → API Key'), ('sonarr', 'Sonarr', 'Settings → General → API Key')] %}
+    <div>
+      <label>{{ label }} URL</label>
+      <input type="text" name="{{ svc }}_url" value="{{ s[svc ~ '_url'] }}" placeholder="http://<host>:port">
+      <label>{{ label }} API key <span class="small">({{ hint }})</span></label>
+      <input type="password" name="{{ svc }}_key" value="" placeholder="{{ 'saved, leave empty to keep' if s[svc ~ '_key'] else 'not set' }}" autocomplete="off">
+      <p><button type="button" hx-post="/settings/test/{{ svc }}" hx-target="#t-{{ svc }}">Test</button> <span id="t-{{ svc }}" class="small"></span></p>
+    </div>
+    {% endfor %}
+  </div>
+  <label><input type="checkbox" name="require_jellyfin" value="1" {{ 'checked' if s.require_jellyfin }} style="width:auto"> Don't swap any film unless Jellyfin can confirm it isn't playing</label>
+</div>
+
+<div class="panel" style="margin-top:14px">
+  <h2 style="margin-top:0">Schedule</h2>
+  <div class="form-grid">
+    <div><label>Nightly run starts</label><input type="text" name="window_start" value="{{ s.window_start }}"></div>
+    <div><label>No new film after</label><input type="text" name="window_stop" value="{{ s.window_stop }}"></div>
+    <div><label>Archive cleanup at</label><input type="text" name="cleanup_time" value="{{ s.cleanup_time }}"></div>
+    <div><label>Keep originals for (days)</label><input type="number" name="retention_days" min="1" value="{{ s.retention_days }}"></div>
+  </div>
+  <p class="muted small">The nightly run itself is turned on and off from the dashboard.</p>
+</div>
+
+<div class="panel" style="margin-top:14px">
+  <h2 style="margin-top:0">Conversion</h2>
+  <div class="form-grid">
+    <div>
+      <label>Target TV</label>
+      <select name="profile">{% for pid, name in profiles %}<option value="{{ pid }}" {{ 'selected' if pid == s.profile }}>{{ name }}</option>{% endfor %}</select>
+    </div>
+    <div>
+      <label>Audio MP4 can't hold (TrueHD, PCM)</label>
+      <select name="audio_transcode">
+        <option value="eac3" {{ 'selected' if s.audio_transcode == 'eac3' }}>Convert to E-AC3 (keeps every track)</option>
+        <option value="drop" {{ 'selected' if s.audio_transcode == 'drop' }}>Leave it out</option>
+      </select>
+    </div>
+    <div>
+      <label>Subtitle languages to extract (empty = all)</label>
+      <input type="text" name="subtitle_languages" value="{{ s.subtitle_languages }}" placeholder="eng,ita">
+      <p class="muted small">Forced tracks and tracks with no language are always kept.</p>
+    </div>
+    <div>
+      <label>Space to leave free on the share (GB)</label>
+      <input type="number" name="min_free_gb_nas" min="0" value="{{ s.min_free_gb_nas }}">
+    </div>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:14px">
+  <h2 style="margin-top:0">Folders</h2>
+  <div class="form-grid">
+    <div><label>Library folders (one per line)</label><textarea name="library_paths" rows="4">{{ s.library_paths | join('\n') }}</textarea></div>
+    <div><label>Archive folder (same share as the library)</label><input type="text" name="archive_path" value="{{ s.archive_path }}"></div>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:14px">
+  <h2 style="margin-top:0">Notifications</h2>
+  <div class="form-grid">
+    <div>
+      <label>Apprise URL(s), space separated (empty = off)</label>
+      <input type="password" name="notify_url" value="" placeholder="{{ 'saved, leave empty to keep' if s.notify_url else 'e.g. ntfy://topic or hassio://host/token' }}" autocomplete="off">
+    </div>
+    <div>
+      <label>Send a message</label>
+      <select name="notify_on">
+        {% for v, label in [('failures', 'When a film fails'), ('runs', 'After every nightly run'), ('never', 'Never')] %}
+        <option value="{{ v }}" {{ 'selected' if s.notify_on == v }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+</div>
+<p><button class="primary">Save settings</button></p>
+</form>
+<p class="muted small">To change the web UI password, run <code>dv-direct password</code> in the container console.</p>
+{% endblock %}

@@ -11,6 +11,7 @@
   dv-direct cleanup [--list]           delete archive folders past retention
   dv-direct settings [key=value ...]   show or change settings
   dv-direct test                       check tools and connections
+  dv-direct password                   set the web UI login
   dv-direct serve                      run the web UI and scheduler
 """
 from __future__ import annotations
@@ -39,6 +40,8 @@ def _gb(n) -> str:
 def scan_progress(verbose: bool = False):
     """Progress for long scans: every file with -v, otherwise a line every 25 files."""
     def prog(st, path):
+        if not path:
+            return
         if verbose:
             print(f"  [{st.probed}] {path}", file=sys.stderr, flush=True)
         elif st.probed % 25 == 0:
@@ -173,6 +176,23 @@ def cmd_test(con, s, a):
     return 0 if ok else 1
 
 
+def cmd_password(con, s, a):
+    import getpass
+    from .web.auth import hash_password
+    user = a.user or s.admin_user
+    pw = a.stdin and sys.stdin.readline().rstrip("\n")
+    if not pw:
+        pw = getpass.getpass(f"New web UI password for {user}: ")
+        if pw != getpass.getpass("Again: "):
+            print("passwords don't match", file=sys.stderr)
+            return 1
+    if len(pw) < 8:
+        print("use at least 8 characters", file=sys.stderr)
+        return 1
+    save(con, admin_user=user, admin_password_hash=hash_password(pw))
+    print(f"web UI password set for {user}")
+
+
 def cmd_serve(con, s, a):
     logging.getLogger().setLevel(logging.INFO)
     try:
@@ -215,6 +235,9 @@ def main(argv=None):
     p = sub.add_parser("cleanup"); p.add_argument("--list", action="store_true")
     p = sub.add_parser("settings"); p.add_argument("pairs", nargs="*", metavar="key=value")
     sub.add_parser("test")
+    p = sub.add_parser("password", help="set the web UI login")
+    p.add_argument("--user")
+    p.add_argument("--stdin", action="store_true", help="read the password from stdin")
     p = sub.add_parser("serve"); p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8095)
     a = ap.parse_args(argv)

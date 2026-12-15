@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Library · dv-direct{% endblock %}
+{% block body %}
+<h1>Library</h1>
+<form class="toolbar" method="get" action="/library">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search by name or folder">
+  <select name="action" onchange="this.form.submit()" style="max-width:240px">
+    <option value="">All files ({{ counts.values() | sum }})</option>
+    {% for a, label in [('remux', 'Needs remux'), ('convert_p7', 'Needs Profile 7 conversion'), ('report', 'Report only'), ('ok', 'Plays as is')] %}
+    <option value="{{ a }}" {{ 'selected' if action == a }}>{{ label }} ({{ counts.get(a, 0) }})</option>
+    {% endfor %}
+  </select>
+  <button>Search</button>
+</form>
+<table>
+  <tr><th>File</th><th>Video</th><th>Status</th><th class="num">Size</th></tr>
+  {% for f in rows %}
+  <tr>
+    <td class="title">{{ f.path | base }}<div class="muted small">{{ f.path[:-((f.path | base) | length) - 1] }}</div></td>
+    <td class="small">{{ f.video or '' }} {{ f.resolution or '' }}<br>
+      {{ f.hdr or '' }}{% if f.dv_profile is not none %} · DV P{{ f.dv_profile }}{% endif %}{% if f.hdr10plus %} · HDR10+{% endif %}</td>
+    <td class="small">
+      {% if f.path in converted %}<span class="chip ok">converted</span>
+      {% elif f.excluded %}<span class="chip">excluded</span>
+      {% else %}<span class="chip {{ f.action }}">{{ {'ok': 'plays as is', 'remux': 'remux', 'convert_p7': 'P7 → 8.1', 'report': 'report'}[f.action] }}</span>{% endif %}
+      {% for fl in f.flags | loads %}<div class="muted">{{ fl | describe }}</div>{% endfor %}
+    </td>
+    <td class="num">{{ f.size | gb }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">No files match.</td></tr>
+  {% endfor %}
+</table>
+{% if pages > 1 %}
+<div class="pager">
+  {% if page_n > 1 %}<a class="btn" href="?q={{ q | urlencode }}&action={{ action }}&page_n={{ page_n - 1 }}">← Previous</a>{% endif %}
+  <span class="muted small">Page {{ page_n }} of {{ pages }} · {{ total }} files</span>
+  {% if page_n < pages %}<a class="btn" href="?q={{ q | urlencode }}&action={{ action }}&page_n={{ page_n + 1 }}">Next →</a>{% endif %}
+</div>
+{% endif %}
+{% endblock %}
