@@ -254,3 +254,13 @@ def test_scheduler(env, samples, monkeypatch):
     sch.tick()                                      # same night: no second run
     assert env.con.execute("SELECT count(*) FROM runs").fetchone()[0] == 1
     assert daemon.night_of(dt.datetime(2026, 12, 16, 1, 0), "23:00") == "2026-12-15"
+
+
+def test_space_shortage_defers_and_dry_run_records_nothing(env, samples, monkeypatch):
+    src = env.add("p8.mkv", samples)
+    monkeypatch.setattr("dvdirect.runner.free_bytes", lambda p: 0)
+    sm = run(env.con, env.s, dry_run=True)
+    assert [j.result for j in sm.jobs] == [DEFERRED]
+    r = convert_one(env.con, src, env.s)
+    assert r.result == DEFERRED and "work disk" in r.message
+    assert len(queue(env.con)) == 1          # still queued

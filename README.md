@@ -79,7 +79,7 @@ The container runs as root inside an unprivileged LXC. That is what lets it writ
 | Container | Unprivileged |
 | Architecture | amd64 |
 
-The disk is the work space. A film is converted on local disk before it is copied back to the share, and a Profile 7 conversion needs about 2.5 times the size of the film. My largest disc backups are around 60 GB, which is where 250 GB comes from. Every value can be changed in Advanced mode or with `var_*` environment variables.
+The disk is the work space. A film is converted on local disk before it is copied back to the share, and a Profile 7 conversion needs about 2.2 times the size of the film. That covers films up to about 110 GB. If the dry run says a film needs more space, grow the disk from the host with `pct resize <CTID> rootfs <size>G`. The film is skipped, not failed, until there is room. Every value can be changed in Advanced mode or with `var_*` environment variables.
 
 ## First run
 
@@ -166,6 +166,7 @@ dv-direct run --dry-run     # what tonight's run would do, without changing anyt
 dv-direct convert <file>    # convert one file now (still checks Jellyfin)
 dv-direct archive           # archived originals and the days left on each
 dv-direct restore <id>      # put an original back and exclude it from future runs
+dv-direct retry <file>      # put a failed or excluded film back in the queue
 dv-direct cleanup --list    # archive folders past retention
 dv-direct test              # check the tools and the connections
 ```

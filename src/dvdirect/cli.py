@@ -5,6 +5,7 @@
   dv-direct plan <file>                show exactly what would happen to one file
   dv-direct run [--dry-run] [--now]    one pass over the queue (--now ignores the night window)
   dv-direct convert <file> [--dry-run] convert one file now (still checks Jellyfin)
+  dv-direct retry <file>|--all         put failed files back in the queue
   dv-direct archive                    archived originals and days left
   dv-direct restore <swap-id>          put an original back
   dv-direct cleanup [--list]           delete archive folders past retention
@@ -96,6 +97,17 @@ def cmd_convert(con, s, a):
         from .scan import refresh
         refresh(con, path, s)
     return cmd_run(con, s, a, only=[path])
+
+
+def cmd_retry(con, s, a):
+    import os
+    if a.all:
+        n = con.execute("UPDATE files SET fail_size=NULL, fail_mtime=NULL, fail_reason=NULL "
+                        "WHERE fail_size IS NOT NULL").rowcount
+    else:
+        n = con.execute("UPDATE files SET fail_size=NULL, fail_mtime=NULL, fail_reason=NULL, "
+                        "excluded=0 WHERE path=?", (os.path.abspath(a.file),)).rowcount
+    print(f"{n} file(s) back in the queue")
 
 
 def cmd_archive(con, s, a):
@@ -194,6 +206,10 @@ def main(argv=None):
     p.add_argument("--now", action="store_true", help="ignore the night window")
     p = sub.add_parser("convert"); p.add_argument("file"); p.add_argument("--dry-run", action="store_true")
     p.set_defaults(now=True)
+    p = sub.add_parser("retry", help="put failed (or excluded) files back in the queue")
+    g = p.add_mutually_exclusive_group(required=True)
+    g.add_argument("file", nargs="?")
+    g.add_argument("--all", action="store_true", help="every failed file")
     sub.add_parser("archive")
     p = sub.add_parser("restore"); p.add_argument("swap_id", type=int)
     p = sub.add_parser("cleanup"); p.add_argument("--list", action="store_true")

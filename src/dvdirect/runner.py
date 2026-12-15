@@ -117,12 +117,13 @@ def convert_one(con, path: str, s: Settings, run_id: int | None = None, dry_run:
             say(ln)
         need_work, need_nas = space_needed(plan)
         fw, fn = free_bytes(str(s.work)), free_bytes(os.path.dirname(path))
+        # Short of space is not a failure: skip this film tonight, keep it queued.
         if fw < need_work:
-            raise ConvertError(f"not enough space on the work disk: {fw >> 30} GB free, "
-                               f"{need_work >> 30} GB needed")
+            raise Deferred(f"not enough space on the work disk: {fw >> 30} GB free, "
+                           f"{need_work >> 30} GB needed (grow the container disk)")
         if fn - need_nas < s.min_free_gb_nas * (1 << 30):
-            raise ConvertError(f"not enough space on the share: {fn >> 30} GB free, "
-                               f"{need_nas >> 30} GB needed plus {s.min_free_gb_nas} GB reserve")
+            raise Deferred(f"not enough space on the share: {fn >> 30} GB free, "
+                           f"{need_nas >> 30} GB needed plus {s.min_free_gb_nas} GB reserve")
         if dry_run:
             res, msg = DRY_RUN, "dry run: nothing changed"
             say(msg)
@@ -152,6 +153,8 @@ def convert_one(con, path: str, s: Settings, run_id: int | None = None, dry_run:
         say("ERROR: " + msg + " (original untouched)" if not isinstance(e, SwapError) else
             "ERROR: " + msg)
         try:
+            if dry_run:
+                raise OSError("dry run: nothing recorded")
             stt = os.stat(path)
             con.execute("UPDATE files SET fail_size=?, fail_mtime=?, fail_reason=? WHERE path=?",
                         (stt.st_size, int(stt.st_mtime), msg[:500], path))
