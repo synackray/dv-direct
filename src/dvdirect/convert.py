@@ -238,7 +238,8 @@ def make_plan(path: str, s: Settings, info: MediaInfo | None = None,
 
 def space_needed(plan: Plan) -> tuple[int, int]:
     """(bytes on the work disk, bytes on the share) the conversion needs."""
-    work = int(plan.size * (2.2 if plan.convert_p7 else 1.1))
+    # P7 peak: p81.hevc + video.mkv, then video.mkv + out.mp4 (about 2x the video).
+    work = int(plan.size * (2.1 if plan.convert_p7 else 1.1))
     return work, int(plan.size * 1.02)
 
 
@@ -261,6 +262,24 @@ class Runner:
                 raise ConvertError(f"{os.path.basename(cmd[0])} exited {r.returncode}: {tail}")
 
 
+    def pipe(self, first: list[str], second: list[str], ok2=(0,)):
+        """first | second, without a temporary file. Both must succeed."""
+        self.log("$ " + " ".join(_q(c) for c in first) + " | " + " ".join(_q(c) for c in second))
+        with tempfile.TemporaryFile("w+") as e1, tempfile.TemporaryFile("w+") as e2:
+            try:
+                p1 = subprocess.Popen(first, stdout=subprocess.PIPE, stderr=e1)
+                p2 = subprocess.Popen(second, stdin=p1.stdout, stdout=subprocess.DEVNULL, stderr=e2)
+            except FileNotFoundError as e:
+                raise ConvertError(f"missing tool: {e.filename}") from e
+            p1.stdout.close()          # so p1 gets SIGPIPE if p2 exits early
+            r2, r1 = p2.wait(), p1.wait()
+            for cmd, rc, err, ok in ((first, r1, e1, (0,)), (second, r2, e2, ok2)):
+                if rc not in ok:
+                    err.seek(0)
+                    tail = err.read()[-2000:].strip()
+                    raise ConvertError(f"{os.path.basename(cmd[0])} exited {rc}: {tail}")
+
+
 def _q(s: str) -> str:
     return s if re.fullmatch(r"[\w@%+=:,./-]+", s) else "'" + s.replace("'", "'\\''") + "'"
 
@@ -278,15 +297,11 @@ def build(plan: Plan, s: Settings, job_dir: str, log, progress=None) -> Built:
             raise ConvertError(f"can't read frame rate ({plan.fps})")
         log("Profile 7: extracting HEVC and converting the RPU to 8.1")
         if progress:
-            progress("extract", None)
-        run([s.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", plan.src,
-             "-map", vmap, "-c:v", "copy", "-bsf:v", "hevc_mp4toannexb", "-f", "hevc",
-             str(job / "bl.hevc")])
-        if progress:
             progress("dovi", None)
-        run([s.dovi_tool, "-m", "2", "convert", "--discard", str(job / "bl.hevc"),
-             "-o", str(job / "p81.hevc")])
-        (job / "bl.hevc").unlink()
+        # Streamed: the extracted video never touches the work disk.
+        run.pipe([s.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-i", plan.src,
+                  "-map", vmap, "-c:v", "copy", "-bsf:v", "hevc_mp4toannexb", "-f", "hevc", "-"],
+                 [s.dovi_tool, "-m", "2", "convert", "--discard", "-", "-o", str(job / "p81.hevc")])
         run([s.mkvmerge, "-q", "-o", str(job / "video.mkv"), "--default-duration",
              f"0:{plan.fps}fps", str(job / "p81.hevc")], ok=(0, 1))
         (job / "p81.hevc").unlink()

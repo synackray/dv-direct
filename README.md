@@ -79,7 +79,7 @@ The container runs as root inside an unprivileged LXC. That is what lets it writ
 | Container | Unprivileged |
 | Architecture | amd64 |
 
-The disk is the work space. A film is converted on local disk before it is copied back to the share, and a Profile 7 conversion needs about 2.2 times the size of the film. That covers films up to about 110 GB. If the dry run says a film needs more space, grow the disk from the host with `pct resize <CTID> rootfs <size>G`. The film is skipped, not failed, until there is room. Every value can be changed in Advanced mode or with `var_*` environment variables.
+The disk is the work space. A film is converted on local disk before it is copied back to the share, and a Profile 7 conversion needs about 2.1 times the size of the film. That covers films up to about 115 GB. If the dry run says a film needs more space, grow the disk from the host with `pct resize <CTID> rootfs <size>G`. The film is skipped, not failed, until there is room. Every value can be changed in Advanced mode or with `var_*` environment variables.
 
 ## First run
 

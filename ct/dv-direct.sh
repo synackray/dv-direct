@@ -17,7 +17,7 @@ APP="dv-direct"
 var_tags="${var_tags:-media;jellyfin;dolby-vision}"
 var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-2048}"
-# Work space must hold ~2.2x the largest Profile 7 film (250 GB covers ~110 GB films).
+# Work space must hold ~2.1x the largest Profile 7 film (250 GB covers ~115 GB films).
 var_disk="${var_disk:-250}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"

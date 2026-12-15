@@ -299,3 +299,13 @@ def test_subtitle_languages(env, samples):
     assert p.subs_filtered == 3
     s = save(env.con, subtitle_languages="en, it")      # 2-letter codes work too
     assert len(make_plan(src, s).subs) == 4
+
+
+def test_pipe_reports_either_side_failing():
+    from dvdirect.convert import Runner
+    run = Runner(lambda m: None)
+    run.pipe(["printf", "abc"], ["cat"])
+    with pytest.raises(ConvertError, match="false exited 1"):
+        run.pipe(["printf", "abc"], ["false"])
+    with pytest.raises(ConvertError, match="sh exited 3"):
+        run.pipe(["sh", "-c", "echo boom >&2; exit 3"], ["cat"])

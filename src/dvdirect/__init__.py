@@ -1,3 +1,3 @@
 """dv-direct: make Dolby Vision films direct-play on TVs that can't play DV in MKV."""
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"
