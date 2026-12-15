@@ -62,7 +62,8 @@ function update_script() {
   if check_for_gh_release "dv-direct" "synackray/dv-direct"; then
     # Never replace the engine mid-conversion: the swap journal would recover
     # it, but tonight's work on that film would be lost.
-    if pgrep -f "dv-direct.*(run|convert)" >/dev/null || [[ -n "$(find /var/lib/dv-direct/work -maxdepth 1 -name 'job-*' 2>/dev/null)" ]]; then
+    # The engine holds this lock for the whole of a run or a conversion.
+    if [[ -e /var/lib/dv-direct/engine.lock ]] && ! flock -n /var/lib/dv-direct/engine.lock true; then
       msg_error "A conversion is running. Try again after it finishes."
       exit
     fi
