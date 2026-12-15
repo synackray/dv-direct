@@ -1,0 +1,39 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # Same OS and ffmpeg (7.1) as the LXC the installer builds.
+    container: debian:13
+    steps:
+      - uses: actions/checkout@v5
+      - name: Packages
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq ffmpeg mkvtoolnix x265 python3 python3-pip python3-venv curl jq ca-certificates >/dev/null
+      - name: dovi_tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          auth=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json")
+          url=$(curl -fsSL "${auth[@]}" https://api.github.com/repos/quietvoid/dovi_tool/releases/latest |
+                jq -r '.assets[].browser_download_url | select(endswith("x86_64-unknown-linux-musl.tar.gz"))' | head -1)
+          [ -n "$url" ] || { echo "no dovi_tool x86_64 musl asset found"; exit 1; }
+          echo "downloading $url"
+          mkdir -p /tmp/dovi
+          curl -fsSL "$url" -o /tmp/dovi/dovi.tar.gz
+          tar -xzf /tmp/dovi/dovi.tar.gz -C /tmp/dovi
+          install -m 0755 "$(find /tmp/dovi -type f -name dovi_tool | head -1)" /usr/local/bin/dovi_tool
+          dovi_tool --version
+      - name: Tests
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -e '.[test,web]'
+          /tmp/venv/bin/pytest -q

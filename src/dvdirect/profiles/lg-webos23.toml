@@ -1,0 +1,33 @@
+# Target device profile: what the TV plays as is, and what dv-direct changes.
+# Tested on an LG G3 (2023) on webOS 23.
+
+id = "lg-webos23"
+name = "LG webOS 23 (2023 models)"
+
+[video]
+# Codecs the TV decodes. Anything else is reported only (out of scope).
+ok = ["hevc", "h264", "av1", "vp9"]
+# The TV's H.264 decoder only does 8-bit 4:2:0 (no Hi10P, 4:2:2, 4:4:4).
+h264_pix_fmts = ["yuv420p", "yuvj420p"]
+# Containers the TV direct plays. Others are reported only.
+containers = ["mkv", "mp4", "m4v", "ts", "m2ts", "mov", "webm"]
+
+[dolby_vision]
+# DV direct plays from these containers.
+ok_containers = ["mp4", "m4v", "ts", "m2ts"]
+# DV in these containers is remuxed to MP4.
+remux_containers = ["mkv"]
+# Profiles that are remuxed as they are.
+remux_profiles = [5, 8]
+# Profiles whose RPU is converted to 8.1 first (dovi_tool -m 2, enhancement layer dropped).
+convert_profiles = [7]
+
+[audio]
+# Codecs the TV (or the soundbar through it) plays.
+tv_ok = ["ac3", "eac3", "aac", "dts", "flac", "opus", "mp3"]
+# Codecs copied into the MP4. Everything else (TrueHD, PCM, ...) is dropped.
+mp4_keep = ["aac", "ac3", "eac3", "dts", "mp3", "opus", "flac", "alac"]
+
+[subtitles]
+# Subtitles in a converted file become sidecar files next to the MP4.
+in_mp4 = "sidecar"

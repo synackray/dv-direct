@@ -1,0 +1,313 @@
+"""Plan, build and verify one lossless MKV -> MP4 conversion. Nothing here touches the library."""
+from __future__ import annotations
+
+import datetime as dt
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .probe import MediaInfo, ProbeError, mkv_tracks, probe
+from .profile import CONVERT_P7, REMUX, classify, load_profile
+from .settings import Settings
+
+
+class Skip(Exception):
+    """The file doesn't need converting (exit 10 in the old scripts)."""
+
+
+class ConvertError(Exception):
+    """Something went wrong; the original is untouched."""
+
+
+SUB_EXT = {"S_TEXT/UTF8": "srt", "S_TEXT/ASCII": "srt", "S_TEXT/ASS": "ass",
+           "S_TEXT/SSA": "ass", "S_HDMV/PGS": "sup", "S_VOBSUB": "sub"}
+
+
+@dataclass
+class AudioPlan:
+    index: int
+    codec: str
+    language: str
+    title: str
+    default: bool
+
+
+@dataclass
+class SubPlan:
+    track_id: int
+    codec_id: str
+    name: str            # file name of the sidecar (for VobSub: the .sub; mkvextract adds .idx)
+    language: str
+    forced: bool
+    sdh: bool
+
+    @property
+    def files(self) -> list[str]:
+        if self.name.endswith(".sub"):
+            return [self.name[:-4] + ".idx", self.name]
+        return [self.name]
+
+
+@dataclass
+class Plan:
+    src: str
+    final: str
+    rel: str
+    archive_day: str
+    archive_path: str
+    size: int
+    dv_profile: int
+    convert_p7: bool
+    video_index: int
+    fps: str
+    duration: float | None
+    frames: int | None
+    audio: list[AudioPlan] = field(default_factory=list)
+    audio_dropped: list[str] = field(default_factory=list)
+    subs: list[SubPlan] = field(default_factory=list)
+    subs_skipped: list[str] = field(default_factory=list)
+
+    def lines(self) -> list[str]:
+        out = [f"IN       {self.src}",
+               f"OUT      {self.final}",
+               f"ARCHIVE  {self.archive_path}",
+               f"VIDEO    DV profile {self.dv_profile}" +
+               (" -> 8.1 (dovi_tool -m 2, EL discarded)" if self.convert_p7 else " (copied)")]
+        for i, a in enumerate(self.audio):
+            out.append(f"AUDIO {i}  keep {a.codec} {a.language}" +
+                       (f' "{a.title}"' if a.title else "") + (" [default]" if a.default else ""))
+        for d in self.audio_dropped:
+            out.append(f"AUDIO    drop {d}")
+        for sp in self.subs:
+            out.append(f"SUB      {' + '.join(sp.files)}")
+        for x in self.subs_skipped:
+            out.append(f"SUB      not extracted: {x}")
+        return out
+
+
+@dataclass
+class Built:
+    mp4: str
+    sidecars: list[tuple[str, str]]   # (local path, file name for the library)
+    log: list[str] = field(default_factory=list)
+
+
+def _safe_token(s: str) -> str:
+    return re.sub(r"[^\w\- ]+", "", s).strip().replace(" ", "-")[:40]
+
+
+def make_plan(path: str, s: Settings, info: MediaInfo | None = None,
+              today: dt.date | None = None) -> Plan:
+    path = os.path.abspath(path)
+    if not path.lower().endswith(".mkv"):
+        raise Skip(f"not an MKV: {path}")
+    arch = os.path.abspath(s.archive_path)
+    if path.startswith(arch.rstrip("/") + "/"):
+        raise Skip("inside the archive folder")
+    if not os.path.isfile(path):
+        raise ConvertError(f"not a file: {path}")
+    root = os.path.abspath(s.media_root).rstrip("/") + "/"
+    if not path.startswith(root):
+        raise ConvertError(f"file is not under {s.media_root}")
+    try:
+        info = info or probe(path, s.ffprobe)
+    except ProbeError as e:
+        raise ConvertError(f"ffprobe failed: {e}") from e
+    prof = load_profile(s.profile)
+    c = classify(info, prof)
+    v = info.video
+    if c.action not in (REMUX, CONVERT_P7):
+        if "NO_MP4_AUDIO" in c.flags:
+            raise ConvertError("no MP4-compatible audio track; needs manual handling")
+        if v is None:
+            raise Skip("no video stream")
+        if v.codec != "hevc":
+            raise Skip(f"video is {v.codec}, not HEVC")
+        if v.dv_profile is None:
+            raise Skip("no Dolby Vision")
+        raise Skip(f"Dolby Vision profile {v.dv_profile} not handled")
+
+    d, base = os.path.dirname(path), os.path.splitext(os.path.basename(path))[0]
+    final = os.path.join(d, base + ".mp4")
+    if os.path.lexists(final):
+        raise ConvertError(f"target already exists: {final}")
+    rel = path[len(root):]
+    day = (today or dt.date.today()).isoformat()
+
+    keep = [a for a in info.audio if a.codec in prof.audio_mp4_keep]
+    dropped = [f"{a.codec} {a.language}" + (f' "{a.title}"' if a.title else "")
+               for a in info.audio if a.codec not in prof.audio_mp4_keep]
+    # Default track: the first kept track that was default in the MKV, else the first kept.
+    dflt = next((a for a in keep if a.default), keep[0] if keep else None)
+    audio = [AudioPlan(a.index, a.codec, a.language, a.title, a is dflt) for a in keep]
+
+    plan = Plan(src=path, final=final, rel=rel, archive_day=day,
+                archive_path=os.path.join(arch, day, rel), size=os.path.getsize(path),
+                dv_profile=v.dv_profile, convert_p7=c.action == CONVERT_P7,
+                video_index=v.index, fps=v.fps, duration=info.duration, frames=v.frames,
+                audio=audio, audio_dropped=dropped)
+
+    # Subtitles -> sidecars named <file>.<lang>[.<n>][.sdh][.forced].<ext>
+    taken = {n.lower() for n in os.listdir(d)}
+    try:
+        tracks = mkv_tracks(path, s.mkvmerge)
+    except ProbeError as e:
+        raise ConvertError(f"mkvmerge -J failed: {e}") from e
+    for t in tracks:
+        if t.get("type") != "subtitles":
+            continue
+        p = t.get("properties", {})
+        codec = p.get("codec_id", "?")
+        ext = SUB_EXT.get(codec)
+        lang = p.get("language") or "und"
+        if not ext:
+            plan.subs_skipped.append(f"track {t['id']} ({codec})")
+            continue
+        forced, sdh = bool(p.get("forced_track")), bool(p.get("flag_hearing_impaired"))
+        n = 1
+        while True:
+            parts = [base] + ([lang] if lang != "und" else []) + ([str(n)] if n > 1 else [])
+            parts += ["sdh"] if sdh else []
+            parts += ["forced"] if forced else []
+            sp = SubPlan(t["id"], codec, ".".join(parts) + "." + ext, lang, forced, sdh)
+            if not any(f.lower() in taken for f in sp.files):
+                break
+            n += 1
+        taken.update(f.lower() for f in sp.files)
+        plan.subs.append(sp)
+    return plan
+
+
+def space_needed(plan: Plan) -> tuple[int, int]:
+    """(bytes on the work disk, bytes on the share) the conversion needs."""
+    work = int(plan.size * (2.2 if plan.convert_p7 else 1.1))
+    return work, int(plan.size * 1.02)
+
+
+class Runner:
+    """Runs external tools, logging the commands and the tail of any error."""
+
+    def __init__(self, log):
+        self.log = log
+
+    def __call__(self, cmd: list[str], ok=(0,), timeout: int | None = None):
+        self.log("$ " + " ".join(_q(c) for c in cmd))
+        with tempfile.TemporaryFile("w+") as err:
+            try:
+                r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=err, timeout=timeout)
+            except FileNotFoundError as e:
+                raise ConvertError(f"missing tool: {cmd[0]}") from e
+            if r.returncode not in ok:
+                err.seek(0)
+                tail = err.read()[-2000:].strip()
+                raise ConvertError(f"{os.path.basename(cmd[0])} exited {r.returncode}: {tail}")
+
+
+def _q(s: str) -> str:
+    return s if re.fullmatch(r"[\w@%+=:,./-]+", s) else "'" + s.replace("'", "'\\''") + "'"
+
+
+def build(plan: Plan, s: Settings, job_dir: str, log, progress=None) -> Built:
+    """Make the MP4 and sidecars in job_dir (local disk). Raises ConvertError."""
+    run = Runner(log)
+    job = Path(job_dir)
+    job.mkdir(parents=True, exist_ok=True)
+
+    # 1. Video source
+    video_src, vmap = plan.src, f"0:{plan.video_index}"
+    if plan.convert_p7:
+        if not re.fullmatch(r"\d+/\d+", plan.fps or ""):
+            raise ConvertError(f"can't read frame rate ({plan.fps})")
+        log("Profile 7: extracting HEVC and converting the RPU to 8.1")
+        if progress:
+            progress("extract", None)
+        run([s.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", plan.src,
+             "-map", vmap, "-c:v", "copy", "-bsf:v", "hevc_mp4toannexb", "-f", "hevc",
+             str(job / "bl.hevc")])
+        if progress:
+            progress("dovi", None)
+        run([s.dovi_tool, "-m", "2", "convert", "--discard", str(job / "bl.hevc"),
+             "-o", str(job / "p81.hevc")])
+        (job / "bl.hevc").unlink()
+        run([s.mkvmerge, "-q", "-o", str(job / "video.mkv"), "--default-duration",
+             f"0:{plan.fps}fps", str(job / "p81.hevc")], ok=(0, 1))
+        (job / "p81.hevc").unlink()
+        video_src, vmap = str(job / "video.mkv"), "0:v:0"
+
+    # 2. Remux to MP4
+    args = [s.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-y"]
+    if video_src == plan.src:
+        args += ["-i", plan.src]
+        ain = 0
+    else:
+        args += ["-i", video_src, "-i", plan.src]
+        ain = 1
+    args += ["-map", vmap]
+    for o, a in enumerate(plan.audio):
+        args += ["-map", f"{ain}:{a.index}"]
+        if a.title:   # MP4 drops MKV track titles unless written explicitly
+            args += [f"-metadata:s:a:{o}", f"title={a.title}",
+                     f"-metadata:s:a:{o}", f"handler_name={a.title}"]
+        args += [f"-disposition:a:{o}", "default" if a.default else "0"]
+    out = job / "out.mp4"
+    args += ["-map_chapters", str(ain), "-map_metadata", str(ain), "-c", "copy",
+             "-tag:v", "hvc1", "-strict", "unofficial", "-movflags", "+faststart", str(out)]
+    if progress:
+        progress("remux", None)
+    log("remuxing to MP4")
+    run(args)
+
+    # 3. Subtitles as sidecars
+    sidecars: list[tuple[str, str]] = []
+    if plan.subs:
+        sd = job / "subs"
+        sd.mkdir(exist_ok=True)
+        if progress:
+            progress("subs", None)
+        run([s.mkvextract, plan.src, "tracks"] +
+            [f"{sp.track_id}:{sd / sp.name}" for sp in plan.subs], ok=(0, 1))
+        for sp in plan.subs:
+            for f in sp.files:
+                sidecars.append((str(sd / f), f))
+        log(f"extracted {len(plan.subs)} subtitle track(s)")
+    return Built(mp4=str(out), sidecars=sidecars)
+
+
+def verify(plan: Plan, built: Built, s: Settings) -> str:
+    """Check the MP4 before the original is touched. Returns a one-line summary."""
+    try:
+        info = probe(built.mp4, s.ffprobe)
+    except ProbeError as e:
+        raise ConvertError(f"ffprobe can't read the new MP4: {e}") from e
+    v = info.video
+    if v is None or v.codec != "hevc":
+        raise ConvertError("no HEVC video in the MP4")
+    if plan.duration is None or info.duration is None:
+        raise ConvertError(f"missing duration (in={plan.duration} out={info.duration})")
+    if abs(plan.duration - info.duration) > 2:
+        raise ConvertError(f"duration mismatch: original {plan.duration:.2f}s, "
+                           f"MP4 {info.duration:.2f}s")
+    if len(info.audio) != len(plan.audio):
+        raise ConvertError(f"audio tracks: expected {len(plan.audio)}, got {len(info.audio)}")
+    want = (8,) if plan.convert_p7 else (5, 8)
+    if v.dv_profile not in want:
+        raise ConvertError(f"Dolby Vision missing or wrong in MP4 (got {v.dv_profile!r}, "
+                           f"want {' or '.join(map(str, want))})")
+    if plan.frames and v.frames and plan.frames != v.frames:
+        raise ConvertError(f"video frames: original {plan.frames}, MP4 {v.frames}")
+    for local, name in built.sidecars:
+        if not os.path.isfile(local) or os.path.getsize(local) == 0:
+            raise ConvertError(f"subtitle sidecar missing or empty: {name}")
+    return (f"verified: {info.duration:.2f}s, {len(info.audio)} audio track(s), "
+            f"DV profile {v.dv_profile}, {v.frames or '?'} frames, {len(built.sidecars)} sidecar(s)")
+
+
+def free_bytes(path: str) -> int:
+    p = path
+    while p and not os.path.exists(p):
+        p = os.path.dirname(p)
+    return shutil.disk_usage(p or "/").free
