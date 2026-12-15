@@ -75,6 +75,8 @@ class Worker:
         self.thread: threading.Thread | None = None
         self.label = ""
         self.last_error = ""
+        self.queue_run = False               # True while "Run the queue now" is going
+        self.stop = threading.Event()        # "Stop after this film"
 
     @property
     def busy(self) -> bool:
@@ -97,7 +99,11 @@ class Worker:
             finally:
                 con.close()
                 self.label = ""
+                self.queue_run = False
         self.label = label
+        self.stop.clear()
+        if label != "Running the queue":
+            self.queue_run = False
         self.thread = threading.Thread(target=wrap, name="dv-direct-job", daemon=True)
         self.thread.start()
         return True
@@ -278,6 +284,24 @@ def create_app(start_scheduler: bool = True) -> FastAPI:
         finally:
             con.close()
         return back(request, "Nightly run " + ("on" if enabled == "1" else "off"))
+
+    @app.post("/run-now")
+    def run_now(request: Request):
+        def job(con, s):
+            run(con, s, trigger="manual", ignore_window=True, stop_flag=worker.stop.is_set)
+        if worker.busy:
+            return back(request, "A job is already running")
+        worker.queue_run = True              # before submit: the job clears it when done
+        ok = worker.submit("Running the queue", job)
+        return back(request, "Running the queue now. It stops if anyone starts watching."
+                    if ok else "A job is already running")
+
+    @app.post("/stop")
+    def stop_run(request: Request):
+        if worker.queue_run:
+            worker.stop.set()
+            return back(request, "Stopping after the film that is converting now")
+        return back(request, "Nothing to stop")
 
     @app.post("/scan")
     def do_scan(request: Request):

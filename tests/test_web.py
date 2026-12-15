@@ -118,3 +118,22 @@ def test_theme_cookie(web):
     assert '<html lang="en" data-theme="dark">' in c.get("/").text
     c.cookies.set("dvd_theme", "evil\"><script>")
     assert "evil" not in c.get("/").text                                     # only light/dark
+
+
+def test_run_queue_now_and_stop(web, env, samples):
+    c, app = web
+    login(c)
+    for n in ("p5.mkv", "p8.mkv"):
+        env.add(n, samples, title=n[:2], name=n)
+    w = app.state.worker
+    # Ask it to stop straight away: the run ends before the first film.
+    c.post("/run-now")
+    w.stop.set()
+    wait(app)
+    from dvdirect.runner import queue
+    assert len(queue(env.con)) in (1, 2)
+    c.post("/run-now")
+    wait(app)
+    assert queue(env.con) == []
+    r = env.con.execute("SELECT trigger, stop_reason FROM runs ORDER BY id").fetchall()
+    assert r[0]["trigger"] == "manual" and "stopped by request" in (r[0]["stop_reason"] or "")

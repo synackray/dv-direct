@@ -3,7 +3,12 @@
 {% block body %}
 <h1>Queue</h1>
 <p class="muted">{{ q | length }} film(s), {{ total | gb }}. The nightly run takes them from the top, one at a time.
-"Convert now" ignores the night window but still won't swap a film that is playing.</p>
+"Convert now" and "Run the queue now" ignore the night window but still won't swap a film that is playing,
+and the queue run stops if anyone starts watching.</p>
+<p>
+  <form method="post" action="/run-now" class="inline" onsubmit="return confirm('Convert the whole queue now?')"><button class="primary" {{ 'disabled' if busy or not q }}>Run the queue now</button></form>
+  {% if worker.queue_run and not worker.stop.is_set() %}<form method="post" action="/stop" class="inline"><button>Stop after this film</button></form>{% endif %}
+</p>
 {% if q %}
 <table>
   <tr><th>#</th><th>Film</th><th>Type</th><th class="num">Size</th><th></th></tr>

@@ -38,9 +38,12 @@
 {% if last_run %}
 <div class="panel small">
   {{ last_run.started | when }} · {{ last_run.trigger }}{{ ' · dry run' if last_run.dry_run }} ·
+  {% if not last_run.ended %}<span class="ok">running</span>
+  {% else %}
   <span class="ok">{{ last_run.converted }} converted</span>,
   <span class="{{ 'bad' if last_run.failed }}">{{ last_run.failed }} failed</span>,
   {{ last_run.deferred }} deferred, {{ last_run.remaining or 0 }} left
+  {% endif %}
   {% if last_run.stop_reason %}<div class="muted">Stopped: {{ last_run.stop_reason }}</div>{% endif %}
 </div>
 {% else %}<p class="muted">No runs yet.</p>{% endif %}
@@ -61,6 +64,7 @@
 {% else %}<p class="muted">Nothing converted yet.</p>{% endif %}
 
 <p>
+  <form method="post" action="/run-now" class="inline" onsubmit="return confirm('Convert the whole queue now, without waiting for the night window? It stops if anyone starts watching.')"><button class="primary" {{ 'disabled' if busy or not queue_n }}>Run the queue now</button></form>
   <form method="post" action="/scan" class="inline"><button {{ 'disabled' if busy }}>Scan the library now</button></form>
   <span class="muted small">New downloads are also picked up at the start of every nightly run.</span>
 </p>

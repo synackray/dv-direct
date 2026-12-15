@@ -6,6 +6,10 @@
     <span class="chip">{{ status.stage }}</span>
     <span class="muted small">started {{ status.started | ago }}</span>
     <a class="small" href="/jobs/{{ status.job_id }}/log" target="_blank">live log</a>
+    {% if worker.queue_run %}
+      {% if worker.stop.is_set() %}<span class="chip">stopping after this film</span>
+      {% else %}<form method="post" action="/stop" class="inline"><button>Stop after this film</button></form>{% endif %}
+    {% endif %}
   {% elif status.state == 'scanning' %}
     <span class="dot run"></span><strong>Scanning the library</strong>
     <span class="muted small">{{ status.seen or 0 }} files seen, {{ status.probed or 0 }} read</span>
