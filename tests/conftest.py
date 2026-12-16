@@ -18,7 +18,7 @@ def samples(tmp_path_factory):
     if missing:
         pytest.skip(f"missing tools: {', '.join(missing)}")
     out = tmp_path_factory.mktemp("samples")
-    subprocess.run([str(HERE / "fixtures" / "make_samples.sh"), str(out)], check=True,
+    subprocess.run(["bash", str(HERE / "fixtures" / "make_samples.sh"), str(out)], check=True,
                    capture_output=True)
     return out
 
