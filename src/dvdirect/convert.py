@@ -194,10 +194,16 @@ def make_plan(path: str, s: Settings, info: MediaInfo | None = None,
     if chapters and chapters[0].start > 0.5:
         chapters.insert(0, Chapter(0.0, chapters[0].start, "Chapter 1"))
 
+    # Expected length of the MP4: the longest video or audio track that goes into it.
+    # The MKV's own length can be longer (a subtitle track that runs past the end),
+    # and subtitles don't go into the MP4.
+    lengths = [x.duration for x in [v, *keep]]
+    expected = max(lengths) if lengths and None not in lengths else info.duration
+
     plan = Plan(src=path, final=final, rel=rel, archive_day=day, chapters=chapters,
                 archive_path=os.path.join(arch, day, rel), size=os.path.getsize(path),
                 dv_profile=v.dv_profile, convert_p7=c.action == CONVERT_P7,
-                video_index=v.index, fps=v.fps, duration=info.duration, frames=v.frames,
+                video_index=v.index, fps=v.fps, duration=expected, frames=v.frames,
                 audio=audio, audio_dropped=dropped)
 
     # Subtitles -> sidecars named <file>.<lang>[.<n>][.sdh][.forced].<ext>

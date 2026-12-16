@@ -19,6 +19,7 @@ class Audio:
     title: str
     default: bool
     channels: int | None = None
+    duration: float | None = None
 
 
 @dataclass
@@ -35,6 +36,7 @@ class Video:
     dv_compat: int | None
     frames: int | None   # from the MKV statistics tag or the MP4 sample count
     fps: str
+    duration: float | None = None
 
 
 @dataclass
@@ -112,6 +114,24 @@ def _title(tags: dict) -> str:
     return t
 
 
+def _stream_duration(s: dict) -> float | None:
+    """MP4 has a per-stream duration; mkvmerge writes a DURATION tag (HH:MM:SS.nnnnnnnnn)."""
+    d = s.get("duration")
+    if d not in (None, "N/A"):
+        try:
+            return float(d)
+        except ValueError:
+            pass
+    for k, v in (s.get("tags") or {}).items():
+        if k.upper().startswith("DURATION"):
+            try:
+                h, m, sec = v.split(":")
+                return int(h) * 3600 + int(m) * 60 + float(sec)
+            except ValueError:
+                return None
+    return None
+
+
 def parse(path: str, data: dict) -> MediaInfo:
     streams = data.get("streams", [])
     fmt = data.get("format", {})
@@ -138,7 +158,8 @@ def parse(path: str, data: dict) -> MediaInfo:
             pix_fmt=s.get("pix_fmt", ""), width=s.get("width"), height=s.get("height"),
             transfer=s.get("color_transfer", ""), field_order=s.get("field_order", ""),
             dv_profile=dvp, dv_compat=dvc, frames=_frames(s),
-            fps=s.get("avg_frame_rate") or s.get("r_frame_rate") or "")
+            fps=s.get("avg_frame_rate") or s.get("r_frame_rate") or "",
+            duration=_stream_duration(s))
         break
     rel = 0
     for s in streams:
@@ -148,7 +169,7 @@ def parse(path: str, data: dict) -> MediaInfo:
                 index=s["index"], rel=rel, codec=s.get("codec_name", "?"),
                 language=tags.get("language", "und"), title=_title(tags),
                 default=bool((s.get("disposition") or {}).get("default")),
-                channels=s.get("channels")))
+                channels=s.get("channels"), duration=_stream_duration(s)))
             rel += 1
         elif s.get("codec_type") == "subtitle":
             info.subtitles.append(Subtitle(index=s["index"], codec=s.get("codec_name", "?"),

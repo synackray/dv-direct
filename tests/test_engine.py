@@ -309,3 +309,12 @@ def test_pipe_reports_either_side_failing():
         run.pipe(["printf", "abc"], ["false"])
     with pytest.raises(ConvertError, match="sh exited 3"):
         run.pipe(["sh", "-c", "echo boom >&2; exit 3"], ["cat"])
+
+
+def test_subtitle_past_the_end_doesnt_fail_verify(env, samples):
+    from dvdirect.probe import probe as pr
+    assert pr(str(samples / "longsub.mkv")).duration > 5      # the MKV is ~6 s long
+    src = env.add("longsub.mkv", samples)
+    r = convert_one(env.con, src, env.s)
+    assert r.result == CONVERTED, r.message
+    assert pr(src[:-4] + ".mp4").duration < 3                 # the MP4 is the 2 s film
