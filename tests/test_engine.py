@@ -311,10 +311,66 @@ def test_pipe_reports_either_side_failing():
         run.pipe(["sh", "-c", "echo boom >&2; exit 3"], ["cat"])
 
 
-def test_subtitle_past_the_end_doesnt_fail_verify(env, samples):
+@pytest.mark.parametrize("sample", ["longsub.mkv", "longsub_eac3.mkv"])
+def test_subtitle_past_the_end_doesnt_fail_verify(env, samples, sample):
     from dvdirect.probe import probe as pr
-    assert pr(str(samples / "longsub.mkv")).duration > 5      # the MKV is ~6 s long
-    src = env.add("longsub.mkv", samples)
+    assert pr(str(samples / sample)).duration > 5             # the MKV is ~6 s long
+    src = env.add(sample, samples)
     r = convert_one(env.con, src, env.s)
     assert r.result == CONVERTED, r.message
     assert pr(src[:-4] + ".mp4").duration < 3                 # the MP4 is the 2 s film
+
+
+# Values from a real Blu-ray release. ffprobe gives the E-AC3 track the length of the
+# whole MKV (5438.35 s); its own tag says 5410.62 s and the film is 5435.46 s long.
+def _long_mkv():
+    def track(i, kind, codec, tag, frames, **kw):
+        return {"index": i, "codec_type": kind, "codec_name": codec,
+                "tags": {"DURATION": tag, "NUMBER_OF_FRAMES": frames}, **kw}
+    dovi = [{"side_data_type": "DOVI configuration record", "dv_profile": 8,
+             "dv_bl_signal_compatibility_id": 1}]
+    return {"format": {"duration": "5438.350000"}, "streams": [
+        track(0, "video", "hevc", "01:30:35.430000000", "130320", profile="Main 10",
+              pix_fmt="yuv420p10le", color_transfer="smpte2084", side_data_list=dovi),
+        track(1, "audio", "dts", "01:30:35.435000000", "509572", channels=8),
+        track(2, "audio", "eac3", "01:30:10.624000000", "169082", channels=6,
+              duration="5438.350000"),
+        track(3, "audio", "ac3", "01:30:35.456000000", "169858", channels=6)]}
+
+
+def _mp4_of(data, total, video, frames):
+    streams = [{**s, "tags": {}, "duration": str(video if s["codec_type"] == "video" else total)}
+               for s in data["streams"]]
+    if frames:
+        streams[0]["nb_frames"] = str(frames)
+    return {"format": {"duration": str(total)}, "streams": streams}
+
+
+def _verify_long(env, monkeypatch, total, video, frames):
+    from dvdirect import convert
+    from dvdirect.probe import parse
+    d = env.media / "movies" / "Long (2011)"
+    d.mkdir()
+    src = d / "Long (2011).mkv"
+    src.write_bytes(b"x")
+    monkeypatch.setattr(convert, "mkv_tracks", lambda *a, **k: [])
+    plan = make_plan(str(src), env.s, info=parse(str(src), _long_mkv()))
+    assert plan.duration == pytest.approx(5435.456)
+    assert plan.video_duration == pytest.approx(5435.43)
+    monkeypatch.setattr(convert, "probe",
+                        lambda p, *a: parse(p, _mp4_of(_long_mkv(), total, video, frames)))
+    return convert.verify(plan, convert.Built("out.mp4", []), env.s)
+
+
+def test_verify_uses_track_lengths_from_the_tags(env, monkeypatch):
+    assert "verified: 5435.46s" in _verify_long(env, monkeypatch, 5435.456, 5435.43, 130320)
+
+
+@pytest.mark.parametrize("total, video, frames, error", [
+    (5400.0, 5400.0, 129470, "duration mismatch"),              # everything cut short
+    (5435.456, 5400.0, None, "video length mismatch"),          # video short, audio complete
+    (5435.456, 5435.0, 130310, "video frames"),                 # a few frames missing
+])
+def test_verify_rejects_a_truncated_mp4(env, monkeypatch, total, video, frames, error):
+    with pytest.raises(ConvertError, match=error):
+        _verify_long(env, monkeypatch, total, video, frames)

@@ -115,21 +115,24 @@ def _title(tags: dict) -> str:
 
 
 def _stream_duration(s: dict) -> float | None:
-    """MP4 has a per-stream duration; mkvmerge writes a DURATION tag (HH:MM:SS.nnnnnnnnn)."""
-    d = s.get("duration")
-    if d not in (None, "N/A"):
-        try:
-            return float(d)
-        except ValueError:
-            pass
+    """Length of one track.
+
+    mkvmerge writes a DURATION tag (HH:MM:SS.nnnnnnnnn) on every track. Read it first:
+    Matroska has no per-track length field, so for some MKV tracks ffprobe fills in
+    "duration" with the length of the whole file. MP4 has no such tag and stores a real
+    length per track.
+    """
     for k, v in (s.get("tags") or {}).items():
         if k.upper().startswith("DURATION"):
             try:
                 h, m, sec = v.split(":")
                 return int(h) * 3600 + int(m) * 60 + float(sec)
             except ValueError:
-                return None
-    return None
+                pass
+    try:
+        return float(s["duration"])
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def parse(path: str, data: dict) -> MediaInfo:

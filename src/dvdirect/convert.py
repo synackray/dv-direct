@@ -97,6 +97,7 @@ class Plan:
     subs_skipped: list[str] = field(default_factory=list)
     subs_filtered: int = 0
     chapters: list[Chapter] = field(default_factory=list)
+    video_duration: float | None = None
 
     def lines(self) -> list[str]:
         out = [f"IN       {self.src}",
@@ -204,7 +205,7 @@ def make_plan(path: str, s: Settings, info: MediaInfo | None = None,
                 archive_path=os.path.join(arch, day, rel), size=os.path.getsize(path),
                 dv_profile=v.dv_profile, convert_p7=c.action == CONVERT_P7,
                 video_index=v.index, fps=v.fps, duration=expected, frames=v.frames,
-                audio=audio, audio_dropped=dropped)
+                audio=audio, audio_dropped=dropped, video_duration=v.duration)
 
     # Subtitles -> sidecars named <file>.<lang>[.<n>][.sdh][.forced].<ext>
     want = {x.strip().lower() for x in s.subtitle_languages.split(",") if x.strip()}
@@ -390,6 +391,9 @@ def verify(plan: Plan, built: Built, s: Settings) -> str:
     if abs(plan.duration - info.duration) > 2:
         raise ConvertError(f"duration mismatch: original {plan.duration:.2f}s, "
                            f"MP4 {info.duration:.2f}s")
+    if plan.video_duration and v.duration and abs(plan.video_duration - v.duration) > 2:
+        raise ConvertError(f"video length mismatch: original {plan.video_duration:.2f}s, "
+                           f"MP4 {v.duration:.2f}s")
     if len(info.audio) != len(plan.audio):
         raise ConvertError(f"audio tracks: expected {len(plan.audio)}, got {len(info.audio)}")
     for i, (want_a, got) in enumerate(zip(plan.audio, info.audio)):

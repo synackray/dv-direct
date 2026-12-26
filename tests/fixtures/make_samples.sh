@@ -12,6 +12,7 @@
 #   p7.mkv        DV Profile 7 (MEL RPU from dovi_tool's own test assets), ac3 + truehd
 #   hdr10.mkv     plain HDR10 HEVC, no DV (must be left alone)
 #   longsub.mkv   DV Profile 8.1 with a subtitle that ends 4 s after the video
+#   longsub_eac3.mkv  the same with an E-AC3 track
 #   truehd.mkv    DV Profile 8.1 with TrueHD only (no MP4-safe audio: report only)
 #   h264.mp4      SDR H.264 in MP4 (already fine)
 #
@@ -98,6 +99,8 @@ mux -o hdr10.mkv $d "$tmp/bl.hevc" --language 0:eng "$tmp/a_ac3.ac3"
 # its video and audio (seen on a real Blu-ray release).
 printf '1\n00:00:05,000 --> 00:00:06,000\nAfter the end.\n' > "$tmp/late.srt"
 mux -o longsub.mkv $d "$tmp/p8.hevc" --language 0:eng "$tmp/a_ac3.ac3" --language 0:eng "$tmp/late.srt"
+# The same with E-AC3: ffprobe reports the length of the whole MKV for that track.
+mux -o longsub_eac3.mkv $d "$tmp/p8.hevc" --language 0:eng "$tmp/a_eac3.eac3" --language 0:eng "$tmp/late.srt"
 mux -o truehd.mkv $d "$tmp/p8.hevc" --language 0:eng "$tmp/a_truehd.thd"
 ff -f lavfi -i "testsrc2=size=256x144:rate=24" -f lavfi -i "sine=duration=2" -t 2 \
    -c:v libx264 -pix_fmt yuv420p -c:a aac h264.mp4 2>/dev/null \
